@@ -264,7 +264,8 @@ pub fn refresh(card: &Path, fetch: &dyn Fetch) -> Result<(Card, Vec<String>), St
             }
         };
         let bytes = serde_json::to_vec(&show).map_err(|e| e.to_string())?;
-        reborn_core::atomic_write(&dir.join(&show.folder).join(INDEX_FILE), &bytes)
+        let show_dir = show_directory(&dir, &show.folder, true)?;
+        reborn_core::atomic_write(&show_dir.join(INDEX_FILE), &bytes)
             .map_err(|e| format!("Couldn't write to the SD card: {e}"))?;
     }
     if failed.len() == urls.len() {
