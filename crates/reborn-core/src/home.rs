@@ -122,7 +122,8 @@ mod tests {
                 "genres",
                 "folders",
                 "playlists",
-                "search"
+                "search",
+                "podcasts"
             ]
         );
         assert_eq!(moved(&[1, 2, 3, 4], 0, 2), [2, 3, 1, 4]);
