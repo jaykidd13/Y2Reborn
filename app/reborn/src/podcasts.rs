@@ -124,7 +124,11 @@ pub fn read_card(card: &Path) -> Card {
         show.episodes
             .retain(|episode| podcasts::valid_episode_id(&episode.id));
         show.episodes.truncate(reborn_core::podcasts::MAX_EPISODES);
-        show.folder = entry.file_name().to_string_lossy().into_owned();
+        let folder_name = entry.file_name().to_string_lossy().into_owned();
+        if !valid_show_folder(&folder_name) {
+            continue;
+        }
+        show.folder = folder_name;
         let files: HashSet<String> = fs::read_dir(entry.path())
             .into_iter()
             .flatten()
