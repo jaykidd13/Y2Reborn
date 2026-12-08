@@ -489,6 +489,8 @@ pub struct Ui {
     pub wifi: WifiView,
     pub bluetooth: BluetoothView,
     pub radio: RadioView,
+    /// Podcast shows, episode state and podcast-only transient playback state.
+    pub podcasts: podcasts::PodcastsView,
     pub lastfm: LastFmView,
     pub share: ShareView,
     pub pairing: Option<String>,
