@@ -349,17 +349,27 @@ pub fn state_path(root: &Path) -> PathBuf {
     root.join("state/podcasts.json")
 }
 
+const MAX_PODCAST_STATE_BYTES: usize = 1024 * 1024;
+
 pub fn load_state(root: &Path) -> podcasts::PodcastState {
-    fs::read(state_path(root))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    let Ok(file) = fs::File::open(state_path(root)) else { return podcasts::PodcastState::default(); };
+    if file.take(MAX_PODCAST_STATE_BYTES as u64 + 1).read_to_end(&mut bytes).is_err()
+        || bytes.len() > MAX_PODCAST_STATE_BYTES
+    {
+        return podcasts::PodcastState::default();
+    }
+    serde_json::from_slice(&bytes).unwrap_or_default()
 }
 
 /// Atomically persists podcast listening, downloads and the independent speed setting.
 pub fn save_state(root: &Path, state: &podcasts::PodcastState) -> Result<(), String> {
     fs::create_dir_all(root.join("state")).map_err(|e| e.to_string())?;
     let bytes = serde_json::to_vec(state).map_err(|e| e.to_string())?;
+    if bytes.len() > MAX_PODCAST_STATE_BYTES {
+        return Err("Podcast listening state exceeds the 1 MiB safety limit".into());
+    }
     reborn_core::atomic_write(&state_path(root), &bytes).map_err(|e| e.to_string())
 }
 
