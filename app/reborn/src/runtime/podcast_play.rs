@@ -259,7 +259,14 @@ impl Runtime {
         self.ui.podcasts.dirty = false;
         self.podcasts.saved = Instant::now();
         self.model.book = None;
-        self.model.replace_queue(vec![track], 0)?;
+        if let Err(error) = self.model.replace_queue(vec![track], 0) {
+            self.ui.podcasts.state.current_episode = None;
+            self.ui.podcasts.dirty = true;
+            let _ = podcasts::save_state(&self.root, &self.ui.podcasts.state);
+            self.podcasts.music = None;
+            clear_music_session(&self.root);
+            return Err(error.to_string());
+        }
         self.model.position_ms = position;
         self.podcasts.playing = Some((id.to_owned(), position));
         self.load()
@@ -285,7 +292,6 @@ impl Runtime {
             self.model.invalidate();
             self.podcasts.playing = None;
             self.ui.podcasts.state.current_episode = None;
-            self.ui.podcasts.dirty = true;
             self.ui.podcasts.dirty = true;
             self.dirty.mark_both();
             self.checkpoint();
@@ -379,6 +385,7 @@ impl Runtime {
             clear_music_session(&self.root);
             self.podcasts.playing = None;
             self.ui.podcasts.state.current_episode = None;
+            self.ui.podcasts.dirty = true;
         }
     }
 
