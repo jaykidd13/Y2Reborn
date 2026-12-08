@@ -75,7 +75,12 @@ impl Episode {
             .filter(|ext| matches!(ext.as_str(), "mp3" | "m4a" | "aac" | "ogg" | "opus" | "mp4"))
             .or(from_mime.map(str::to_owned))
             .unwrap_or_else(|| "mp3".into());
-        format!("{}.{ext}", self.id)
+        let id = if valid_episode_id(&self.id) {
+            self.id.as_str()
+        } else {
+            "invalid-episode"
+        };
+        format!("{id}.{ext}")
     }
 }
 
@@ -572,15 +577,15 @@ mod tests {
         assert_eq!(a.len(), 16);
         assert_eq!(a, episode_id("https://feeds.example.org/a.xml", " guid-1 "));
         assert_ne!(a, episode_id("https://feeds.example.org/b.xml", "guid-1"));
-        let mut e = episode("abc", 0);
-        assert_eq!(e.file_name(), "abc.mp3");
+        let mut e = episode("0123456789abcdef", 0);
+        assert_eq!(e.file_name(), "0123456789abcdef.mp3");
         e.url = "https://x.example.org/y/Episode.M4A?token=1#t".into();
-        assert_eq!(e.file_name(), "abc.m4a");
+        assert_eq!(e.file_name(), "0123456789abcdef.m4a");
         e.url = "https://x.example.org/stream".into();
         e.mime = "audio/x-m4a".into();
         assert_eq!(e.file_name(), "abc.m4a");
         e.mime = String::new();
-        assert_eq!(e.file_name(), "abc.mp3");
+        assert_eq!(e.file_name(), "0123456789abcdef.mp3");
     }
 
     #[test]
