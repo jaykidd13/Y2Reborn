@@ -99,3 +99,6 @@ The copied pure modules include their upstream unit tests. Their execution is pe
 ## Image decoder finding (verified in source)
 
 `crates/reborn-media/native/media.c::rb_media_image_file` reads one image packet and returns one decoded RGBA frame. It does not expose frame timestamps, animation loop state or a frame iterator. The decoder's current artwork codec listing includes WebP and WebP animation codec names, but that alone does not provide a GIF/animated-image viewing experience. GIF work therefore needs a proper multi-frame demux/decode API and a bounded frame scheduler; do not simply call the static image decoder repeatedly.
+
+- `app/reborn/src/podcasts.rs` — source blob `dceeb9552ffaa736369a617689506de385d2b354`; ported unchanged. This contains the card scanner, feed refresh/download worker, partial-file lifecycle, state persistence helpers and embedded tests. It is registered as `pub mod podcasts` in the app entry point so the compiler can type-check it, but it is not yet connected to the UI/runtime lifecycle.
+- `crates/reborn-platform/src/podcast_fetch.rs` — source blob `964977ab01c7eb2e40be729bae924cb27380d9b0`; registered in platform `lib.rs`.
