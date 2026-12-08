@@ -782,6 +782,34 @@ mod tests {
         fs::remove_dir_all(card).unwrap();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn podcast_metadata_symlinks_are_not_read_from_the_card() {
+        use std::os::unix::fs::symlink;
+        let card = card("symlink-metadata");
+        let outside = card.join("outside.json");
+        let show_dir = card.join(FOLDER).join("Garden");
+        fs::create_dir_all(&show_dir).unwrap();
+        fs::write(
+            &outside,
+            serde_json::to_vec(&Show {
+                feed: GARDEN.into(),
+                title: "Outside".into(),
+                ..Default::default()
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        symlink(&outside, show_dir.join(INDEX_FILE)).unwrap();
+        assert!(read_card(&card).shows.is_empty());
+
+        let feeds_outside = card.join("outside-feeds.txt");
+        fs::write(&feeds_outside, GARDEN).unwrap();
+        symlink(&feeds_outside, card.join(FOLDER).join(FEEDS_FILE)).unwrap();
+        assert!(feeds(&card).is_empty());
+        fs::remove_dir_all(card).unwrap();
+    }
+
     #[test]
     fn downloads_go_through_a_part_file_and_empty_ones_are_refused() {
         let card = card("download");
