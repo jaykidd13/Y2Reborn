@@ -93,3 +93,9 @@ The copied pure modules include their upstream unit tests. Their execution is pe
 - `crates/reborn-core/src/books.rs` already defines 50–200 percent bounds and 5-percent increments.
 - `app/reborn/src/books.rs` persists audiobook speed per book in the shelf.
 - Next design step: separate podcast speed state, defaulting to 1.50, while reusing the same DSP configuration and ensuring playback reload/live-update semantics are correct.
+
+- `crates/reborn-platform/src/podcast_fetch.rs` — source blob `964977ab01c7eb2e40be729bae924cb27380d9b0`; ported unchanged and registered in platform `lib.rs`. It uses system curl with HTTPS-only defaults, explicit opt-in for plain HTTP, at most 10 redirects, connection/overall timeouts and 8 MiB feed / 1 GiB episode limits. Runtime and target behavior remain unverified.
+
+## Image decoder finding (verified in source)
+
+`crates/reborn-media/native/media.c::rb_media_image_file` reads one image packet and returns one decoded RGBA frame. It does not expose frame timestamps, animation loop state or a frame iterator. The decoder's current artwork codec listing includes WebP and WebP animation codec names, but that alone does not provide a GIF/animated-image viewing experience. GIF work therefore needs a proper multi-frame demux/decode API and a bounded frame scheduler; do not simply call the static image decoder repeatedly.
