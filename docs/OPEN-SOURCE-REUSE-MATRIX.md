@@ -20,6 +20,26 @@ The goal is to port the smallest useful, compatible pieces rather than recreate 
 | [NetSurf](https://www.netsurf-browser.org/) | Smaller browser implementation | Modern portal JavaScript compatibility uncertain | Fallback feasibility test |
 | [captive-browser](https://github.com/FiloSottile/captive-browser) | Isolated captive-session design | Chrome-based; too heavy as a direct device dependency | Architecture reference only |
 
+## Exact upstream code locations worth reviewing
+
+### Podcast behavior
+
+The current Reborn parser is intentionally a forgiving RSS tokenizer for malformed feeds, so replacing it wholesale with a strict parser is not recommended. Review these upstream files for missing edge cases and test ideas:
+
+- [AntennaPod FeedParserTask](https://github.com/AntennaPod/AntennaPod/blob/08d5fba29907fdbe2f39e27afaa5b7b5873604a9/net/download/service/src/main/java/de/danoeh/antennapod/net/download/service/feed/remote/FeedParserTask.java): fetch/parse orchestration and error outcomes.
+- [AntennaPod RSS parser tests](https://github.com/AntennaPod/AntennaPod/tree/08d5fba29907fdbe2f39e27afaa5b7b5873604a9/parser/feed/src/test/java/de/danoeh/antennapod/parser/feed/element/namespace): compatibility cases for RSS namespaces and legacy iTunes tags. Recreate test cases in Rust; do not copy Java UI/parser modules.
+- [AntennaPod FeedUpdateWorker](https://github.com/AntennaPod/AntennaPod/blob/08d5fba29907fdbe2f39e27afaa5b7b5873604a9/net/download/service/src/main/java/de/danoeh/antennapod/net/download/service/feed/FeedUpdateWorker.java): refresh scheduling and orchestration patterns.
+- [PinePods feed metadata](https://github.com/madeofpendletonwool/PinePods/blob/415a46bf8eab08c6364bdfa5656bb8151f27d7be/rust-api/src/services/feed_metadata.rs): Rust feed metadata extraction with feed-rs.
+- [PinePods database feed parsing](https://github.com/madeofpendletonwool/PinePods/blob/415a46bf8eab08c6364bdfa5656bb8151f27d7be/rust-api/src/database/feed_parsing.rs): GUID/URL fallback and duplicate episode handling.
+- [PinePods OPML subscriptions](https://github.com/madeofpendletonwool/PinePods/blob/415a46bf8eab08c6364bdfa5656bb8151f27d7be/rust-api/src/gpodder/subscriptions.rs): OPML/XML export behavior. Reborn already has a core OPML serializer and an export helper; use this as a compatibility reference, not a second implementation.
+
+### GIF and browser implementation
+
+- [FFmpeg 9 GIF demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/gifdec.c): production FFmpeg path already aligns with Reborn's C media membrane.
+- [Rust gif crate API](https://docs.rs/gif/latest/gif/): streaming frame decode and per-frame memory limits.
+- [fabric_gif bounded decode](https://docs.rs/fabric_gif/latest/fabric_gif/fn.decode_frames_with_limit.html): explicit canvas and cumulative animation pixel limits.
+- [WPEPlatform](https://wpewebkit.org/): modern embedded browser API; evaluate the current DRM/KMS backend before considering legacy Cog.
+
 ## Reuse rules
 
 1. Prefer the Y2-specific upstream implementation or compatible-device implementation first.
