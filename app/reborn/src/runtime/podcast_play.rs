@@ -276,8 +276,11 @@ impl Runtime {
         }
         // Stop the active curl child (or mark a queued job cancelled) before
         // removing its partial file and forgetting the episode.
-        if let Some(worker) = &self.podcasts.worker {
-            worker.cancel_download(id);
+        let cancelling_download = self.podcasts.download.as_ref().is_some_and(|(active, _)| active == id);
+        if cancelling_download {
+            if let Some(worker) = &self.podcasts.worker {
+                worker.cancel_download(id);
+            }
         }
         let (card, v) = (self.podcasts.card.clone(), &mut self.ui.podcasts);
         if let (Some(card), Some((show, e))) = (card, v.find(id)) {
