@@ -119,6 +119,17 @@ fn episode_track_id(id: &str) -> i64 {
     -((h >> 2) as i64) - 1
 }
 
+/// Podcast audio on removable storage must be a regular file, not a symlink
+/// that redirects playback outside the SD-card show directory.
+fn regular_episode_size(path: &Path) -> Result<u64, String> {
+    let metadata = fs::symlink_metadata(path)
+        .map_err(|_| "That episode is missing from the card")?;
+    if !metadata.file_type().is_file() {
+        return Err("That podcast episode is not a regular file".into());
+    }
+    Ok(metadata.len())
+}
+
 impl Runtime {
     /// Current podcast tempo, if the active track is a downloaded episode.
     pub(crate) fn podcast_speed(&self) -> Option<f32> {
@@ -236,9 +247,7 @@ impl Runtime {
         let (show, e) = v.find(id).ok_or("That episode is no longer on the card")?;
         let file = e.file_name();
         let path = card.join(FOLDER).join(&show.folder).join(&file);
-        let size = fs::metadata(&path)
-            .map_err(|_| "That episode is missing from the card")?
-            .len();
+        let size = regular_episode_size(&path)?;
         let track = Track {
             id: episode_track_id(id),
             source_id: source,
@@ -703,6 +712,30 @@ mod music_session_tests {
         assert_eq!(restored.playback, PlaybackState::Paused);
         clear_music_session(&root);
         assert!(load_music_session(&root).unwrap().is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn podcast_playback_rejects_non_regular_episode_files() {
+        let root = root("podcast-regular-file");
+        let regular = root.join("episode.mp3");
+        fs::write(&regular, b"audio").unwrap();
+        assert_eq!(regular_episode_size(&regular).unwrap(), 5);
+        assert!(regular_episode_size(&root.join("missing.mp3")).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn podcast_playback_rejects_symlinked_episode_files() {
+        use std::os::unix::fs::symlink;
+        let root = root("podcast-symlink");
+        let outside = root.join("outside.mp3");
+        let link = root.join("episode.mp3");
+        fs::write(&outside, b"audio outside the show").unwrap();
+        symlink(&outside, &link).unwrap();
+        assert!(regular_episode_size(&link).is_err());
+        assert_eq!(fs::read(&outside).unwrap(), b"audio outside the show");
         fs::remove_dir_all(root).unwrap();
     }
 
