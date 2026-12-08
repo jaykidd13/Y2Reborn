@@ -331,6 +331,11 @@ pub(crate) fn episode_page(v: &PodcastsView, id: &str) -> Vec<Block> {
         };
         blocks.push(Block::Actions(queue_actions));
     }
+    blocks.push(Block::Actions(vec![
+        Item::new("Slower", "pod_speed_down"),
+        Item::new(format!("{:.2}×", v.state.speed()), "pod_speed_current"),
+        Item::new("Faster", "pod_speed_up"),
+    ]));
     blocks.push(Block::Heading("About this episode".into()));
     if e.description.is_empty() {
         blocks.push(Block::Note("No description".into()));
@@ -380,6 +385,13 @@ impl Ui {
             "pod_enqueue_next" => { if v.state.enqueue(arg, true) { v.dirty = true; self.flash("Added to Up Next"); } Effect::None }
             "pod_enqueue" => { if v.state.enqueue(arg, false) { v.dirty = true; self.flash("Added to queue"); } Effect::None }
             "pod_queue_remove" => { v.state.remove_from_queue(arg); v.dirty = true; Effect::None }
+            "pod_speed_down" | "pod_speed_up" => {
+                let current = v.state.speed_percent;
+                let next = if kind == "pod_speed_down" { current.saturating_sub(5).max(50) } else { current.saturating_add(5).min(200) };
+                if v.state.set_speed_percent(next) { v.dirty = true; }
+                Effect::SetPodcastSpeed(v.state.speed_percent)
+            }
+            "pod_speed_current" => Effect::None
             "pod_show" => {
                 Self::go(m, Screen::PodcastShow, arg);
                 Effect::None
