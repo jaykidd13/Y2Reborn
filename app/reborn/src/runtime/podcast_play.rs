@@ -197,6 +197,7 @@ impl Runtime {
             self.model.playback = PlaybackState::Stopped;
             self.model.invalidate();
             self.podcasts.playing = None;
+            self.ui.podcasts.state.current_episode = None;
             self.dirty.mark_both();
             self.checkpoint();
             return Ok(());
