@@ -170,7 +170,16 @@ mod portal_tests {
             })).unwrap();
             assert_eq!(record.portal_url_for(101.0, "peer-a", "192.0.2.10"), None);
         }
-        for url in ["javascript:alert(1)", "file:///etc/passwd", "http://bad\n.example/"] {
+        for url in [
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "http://bad\n.example/",
+            "http://",
+            "http:///missing-host",
+            "http://user@host.example/",
+            "http://host.example:bad/",
+            "http://host.example\\\\path",
+        ] {
             let record: Published = serde_json::from_value(serde_json::json!({
                 "http_probe_state": "redirected", "portal_detected": true,
                 "portal_url": url, "http_probe_monotonic_s": 100.0,
