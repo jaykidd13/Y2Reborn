@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "name": "Afterglow",
+  "author": "Y2 Customization Shop",
+  "version": "1.0.0",
+  "description": "OLED-black surfaces with a mint afterglow accent.",
+  "palette": {
+    "bg": "#080A0F",
+    "text": "#F5F7FA",
+    "muted": "#B8C1CC",
+    "dim": "#8995A3",
+    "accent": "#38E6C5",
+    "sheet": "#121722",
+    "track": "#283140"
+  }
+}
