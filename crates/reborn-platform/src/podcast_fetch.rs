@@ -144,7 +144,7 @@ mod tests {
         let cancelled = Arc::new(AtomicBool::new(false));
         let trigger = Arc::clone(&cancelled);
         let mut child = Command::new("sh")
-            .args(["-c", "sleep 5"])
+            .args(["-c", "exec sleep 5"])
             .spawn()
             .unwrap();
         let setter = thread::spawn(move || {
