@@ -676,6 +676,115 @@ mod tests {
     }
 
     #[test]
+    fn card_metadata_cannot_supply_path_components_as_episode_ids() {
+        let card = card("unsafe-index");
+        let show_dir = card.join(FOLDER).join("Garden");
+        fs::create_dir_all(&show_dir).unwrap();
+        let show = Show {
+            feed: GARDEN.into(),
+            title: "Garden".into(),
+            episodes: vec![
+                Episode {
+                    id: "../escape".into(),
+                    url: "https://media.example.org/escape.mp3".into(),
+                    ..Default::default()
+                },
+                Episode {
+                    id: "0123456789abcdef".into(),
+                    url: "https://media.example.org/safe.mp3".into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        fs::write(show_dir.join(INDEX_FILE), serde_json::to_vec(&show).unwrap()).unwrap();
+
+        let loaded = read_card(&card);
+        assert_eq!(loaded.shows.len(), 1);
+        assert_eq!(loaded.shows[0].episodes.len(), 1);
+        assert_eq!(loaded.shows[0].episodes[0].id, "0123456789abcdef");
+        fs::remove_dir_all(card).unwrap();
+    }
+
+    #[test]
+    fn download_and_delete_reject_unsafe_episode_and_folder_names() {
+        let card = card("unsafe-path");
+        let victim = card.join(FOLDER).join("victim.mp3");
+        fs::write(&victim, b"keep").unwrap();
+        let unsafe_episode = Episode {
+            id: "../victim".into(),
+            url: "https://media.example.org/victim.mp3".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            download(
+                &card,
+                "Garden",
+                GARDEN,
+                &unsafe_episode,
+                &Fixture::default(),
+                &AtomicBool::new(false),
+                |_| {},
+            ),
+            Err("Invalid podcast episode ID".into())
+        );
+        delete(&card, "Garden", &unsafe_episode);
+        assert_eq!(fs::read(&victim).unwrap(), b"keep");
+
+        let valid_episode = Episode {
+            id: "0123456789abcdef".into(),
+            url: "https://media.example.org/safe.mp3".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            download(
+                &card,
+                "../escape",
+                GARDEN,
+                &valid_episode,
+                &Fixture::default(),
+                &AtomicBool::new(false),
+                |_| {},
+            ),
+            Err("Invalid podcast show folder".into())
+        );
+        delete(&card, "../escape", &valid_episode);
+        assert_eq!(fs::read(&victim).unwrap(), b"keep");
+        fs::remove_dir_all(card).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn podcast_show_symlinks_are_not_used_for_download_or_delete() {
+        use std::os::unix::fs::symlink;
+        let card = card("symlink-show");
+        let outside = card.join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        let episode = Episode {
+            id: "0123456789abcdef".into(),
+            url: "https://media.example.org/safe.mp3".into(),
+            ..Default::default()
+        };
+        let victim = outside.join(episode.file_name());
+        fs::write(&victim, b"keep").unwrap();
+        symlink(&outside, card.join(FOLDER).join("Garden")).unwrap();
+
+        assert!(download(
+            &card,
+            "Garden",
+            GARDEN,
+            &episode,
+            &Fixture::default(),
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .is_err());
+        delete(&card, "Garden", &episode);
+        assert_eq!(fs::read(&victim).unwrap(), b"keep");
+        fs::remove_dir_all(card).unwrap();
+    }
+
+    #[test]
     fn downloads_go_through_a_part_file_and_empty_ones_are_refused() {
         let card = card("download");
         let episode = Episode {
