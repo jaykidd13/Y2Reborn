@@ -436,7 +436,7 @@ impl Runtime {
                 self.ui.podcasts.downloading = Some((id.clone(), got));
                 let visible = matches!(
                     self.model.screen,
-                    Screen::Podcasts | Screen::PodcastShow | Screen::PodcastEpisode
+                    Screen::Podcasts | Screen::PodcastSubscriptions | Screen::PodcastRecent | Screen::PodcastDownloads | Screen::PodcastHistory | Screen::PodcastQueue | Screen::PodcastShow | Screen::PodcastEpisode
                 );
                 if visible && !self.model.screen_off {
                     self.dirty.mark_render();
