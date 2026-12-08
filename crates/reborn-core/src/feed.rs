@@ -354,7 +354,7 @@ pub fn parse_rss(feed: &str, xml: &str) -> Result<Show, String> {
 }
 
 fn item(feed: &str, node: &Node) -> Option<RawEpisode> {
-    let enclosure = node.child("enclosure")?;
+    let enclosure = node.child("enclosure").or_else(|| node.child("media:content"))?;
     let url = enclosure.attr("url").filter(|u| !u.is_empty())?;
     let mime = enclosure.attr("type").unwrap_or("").to_ascii_lowercase();
     if !(mime.is_empty() || mime.starts_with("audio/") || mime.starts_with("video/")) {
@@ -362,6 +362,7 @@ fn item(feed: &str, node: &Node) -> Option<RawEpisode> {
     }
     let guid = Some(node.text_of("guid"))
         .filter(|g| !g.is_empty())
+        .or_else(|| node.attr("rdf:about").filter(|id| !id.is_empty()))
         .unwrap_or(url);
     let title = one_line(node.text_of("title"));
     let description = ["content:encoded", "description", "itunes:summary"]
@@ -385,6 +386,7 @@ fn item(feed: &str, node: &Node) -> Option<RawEpisode> {
             url: url.to_owned(),
             length: enclosure
                 .attr("length")
+                .or_else(|| enclosure.attr("filesize"))
                 .and_then(|l| l.parse().ok())
                 .unwrap_or(0),
             mime,
@@ -719,7 +721,7 @@ mod tests {
           <item rdf:about="https://example.org/episodes/1">
             <title>RDF Episode</title>
             <dc:date>2025-10-08T08:00:00Z</dc:date>
-            <enclosure url="https://cdn.example.org/rdf.mp3" type="audio/mpeg" length="9876"/>
+            <media:content url="https://cdn.example.org/rdf.mp3" type="audio/mpeg" fileSize="9876"/>
             <description>RDF episode notes</description>
           </item>
         </rdf:RDF>"#;
@@ -731,6 +733,8 @@ mod tests {
         assert_eq!(show.episodes.len(), 1);
         assert_eq!(show.episodes[0].title, "RDF Episode");
         assert_eq!(show.episodes[0].published, 1_759_910_400);
+        assert_eq!(show.episodes[0].id, episode_id(FEED, "https://example.org/episodes/1"));
+        assert_eq!(show.episodes[0].length, 9_876);
         assert_eq!(show.episodes[0].url, "https://cdn.example.org/rdf.mp3");
     }
 
