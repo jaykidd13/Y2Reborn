@@ -4,9 +4,13 @@
 
 ## Decision
 
-Prototype NetSurf's existing framebuffer frontend as a separate process, not as a library embedded in Reborn. NetSurf's framebuffer target builds `netsurf-fb`, uses libnsfb, and supports the Linux framebuffer surface provider. Explicitly select `NETSURF_FB_FRONTEND := linux`; the checked-in default is SDL, so merely building `TARGET=framebuffer` is insufficient.
+Prototype NetSurf's existing framebuffer frontend as a separate process, not as a library embedded in Reborn. **Do not assume its current tree has a working Linux framebuffer backend.** The checked-in NetSurf Makefile defaults still mention `linux`, but current libnsfb has no Linux provider; the old provider was removed in 2018 because it was broken. The current libnsfb supports RAM, SDL, XCB, VNC and Wayland surfaces. NetSurf remains a useful rendering engine, but we must first supply a working output/input provider. The preferred proof is either a repaired fbdev+evdev libnsfb provider or SDL fbcon if Buildroot can support it.
 
 NetSurf is GPL-2.0 with an OpenSSL linking exception in its current COPYING file. Keep it a separately packaged executable and preserve its license/source obligations. This is not legal advice; distribution review is required before shipping.
+
+## NetSurf backend compatibility finding
+
+The current `netsurf-browser/libnsfb` source tree's `src/surface/Makefile` includes only `surface.c`, `ram.c`, and optional SDL, XCB, VNC and Wayland providers. It does not compile `linux.c`. GitHub history identifies commit `b2bb565402143c2b63d00ac8c89e3197ffe5354f` (2018-07-29), which removed the old Linux and ABLE providers as broken. The historical MIT-licensed Linux provider is not a drop-in: it checks `mmap()` failure against NULL instead of `MAP_FAILED`, calls `munmap()` with length zero, and its input callback is a stub returning false. It also does not implement the Y2 wheel/button input path. A repair would need to validate `fb_fix_screeninfo`/`fb_var_screeninfo`, line length, offsets, pixel format and mapped size, handle `MAP_FAILED`, unmap the exact length, and translate Y2 evdev events into NetSurf/libnsfb events. Alternatively, add SDL with fbcon support and use libnsfb's maintained SDL provider; the current Y2 production defconfig does not select SDL. Neither backend is yet proven.
 
 ## Y2 display evidence
 
@@ -50,18 +54,19 @@ Verify these against the actual event devices and Reborn input map; do not assum
 
 ## Build and footprint plan
 
-1. Cross-build NetSurf and libnsfb using the exact Y2 Buildroot toolchain and ARMv7 ABI.
-2. Select Linux framebuffer provider; disable SDL/X11/VNC/Wayland and optional printing/PDF support.
-3. Keep NetSurf resources, messages, and fonts on the SD card if the browser can operate with removable storage; define a safe no-card fallback.
-4. Inventory actual dependencies and dynamic links; do not assume the desktop frontend's dependencies are the same as framebuffer.
-5. Record executable size, total installed resources, peak RSS, idle RSS, startup time, and CPU on a test image.
-6. Test a local portal fixture: redirect, simple HTML form, cookies, keyboard entry, JavaScript-dependent page, logout, timeout, browser crash, and return to Reborn.
-7. Only then decide whether it belongs in the production image or as an optional SD-card component.
+1. Choose one provider experiment: repair the historical MIT fbdev provider and add evdev input, or cross-build SDL with fbcon and use the maintained SDL provider.
+2. Cross-build NetSurf and libnsfb using the exact Y2 Buildroot toolchain and ARMv7 ABI.
+3. Disable X11/VNC/Wayland and optional printing/PDF support; explicitly select the provider that was actually built.
+4. Keep NetSurf resources, messages, and fonts on the SD card if the browser can operate with removable storage; define a safe no-card fallback.
+5. Inventory actual dependencies and dynamic links; do not assume the desktop frontend's dependencies are the same as framebuffer.
+6. Record executable size, total installed resources, peak RSS, idle RSS, startup time, and CPU on a test image.
+7. Test a local portal fixture: redirect, simple HTML form, cookies, keyboard entry, JavaScript-dependent page, logout, timeout, browser crash, and return to Reborn.
+8. Only then decide whether it belongs in the production image or as an optional SD-card component.
 
 ## Hard blockers / go-no-go gates
 
 - **No Y2Linux fork is currently available in the user's GitHub account.** Do not write to upstream `SchulzCode/Y2Linux`. A Buildroot package cannot be landed safely until the user-owned fork or explicit upstream permission exists.
-- The NetSurf frontend defaults to SDL, not Linux. The Linux provider must be explicitly selected and successfully cross-built.
+- The current libnsfb tree has no Linux fbdev provider; the stale Makefile comment is not proof of support. A repaired fbdev+evdev provider or SDL fbcon must be implemented and built first.
 - Kernel config alone does not prove the running image exposes a working `/dev/fb0` with correct 480×360 geometry while Reborn is suspended.
 - The existing splash handoff is one-way startup ownership transfer, not a generic multi-client display manager. A separate Reborn graphics suspend/resume API and child-process lifecycle must be implemented and tested.
 - No browser process should be started on the user's player until the process lifecycle, display ownership, and recovery path are proven on a disposable test image.
