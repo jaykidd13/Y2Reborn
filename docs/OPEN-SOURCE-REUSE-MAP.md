@@ -8,7 +8,7 @@
 
 1. **Podcast:** continue from the existing MIT-licensed Y2Reborn podcast port. Use OpenPod as an Apache-2.0 workflow reference; AntennaPod is GPL-3.0 and Android-specific, so do not import its code into the MIT project without an explicit licensing decision.
 2. **GIF:** the current Y2Linux production defconfig omits both the FFmpeg GIF demuxer and decoder. Adding GIF to the audio scanner is incorrect. Evaluate a standalone Rust decoder, with `oxideav-gif` now the strongest candidate because it has a lazy compositing iterator and MIT licensing.
-3. **Captive portal browser:** investigate NetSurf's framebuffer frontend before considering a full WebKit browser. NetSurf has a dedicated single-surface embedded frontend and Linux framebuffer provider; this is more directly aligned with a pop-up portal window than a full desktop.
+3. **Captive portal browser:** investigate NetSurf's framebuffer frontend before considering a full WebKit browser. NetSurf has a dedicated single-surface embedded frontend, but current libnsfb has no Linux framebuffer provider. A repaired fbdev+evdev surface or SDL fbcon path is required before it can run directly on the Y2.
 4. **Y2-specific reference:** `ryan-specter/y2linux-vpod` is valuable hardware research, but GitHub reports no repository license. Treat its original code as reference-only until permission/license is established. Its documentation confirms a NetSurf desktop launcher and optional Firefox, but its desktop is a separate Xorg/chroot environment, not a drop-in Reborn webview.
 5. **No device changes:** all work described here is source research only.
 
@@ -74,11 +74,12 @@ The NetSurf repository has a dedicated framebuffer target (`make TARGET=framebuf
 
 ### Browser proof-of-concept acceptance
 
-1. Cross-build a minimal NetSurf framebuffer binary for the Y2 ARMv7 ABI, with the Linux framebuffer provider selected.
-2. Start it as a separate process with a fixed initial portal URL and a constrained toolbar/keyboard layout.
-3. Verify rendering and wheel/button input on the actual Y2 framebuffer without installing it or changing the running firmware.
-4. Verify a local captive portal test page with a form, cookies and JavaScript.
-5. Measure binary/dependency footprint, startup time, idle/peak RAM and CPU before deciding whether to package it.
+1. Repair the historical MIT fbdev surface and add evdev input, or build SDL with fbcon support and use the maintained SDL surface.
+2. Cross-build NetSurf and the selected surface provider for the Y2 ARMv7 ABI.
+3. Prove rendering and wheel/button input with a local test process before wiring it into Reborn.
+4. Integrate the separate-process display handoff and recovery lifecycle.
+5. Verify a local captive portal test page with a form, cookies and JavaScript.
+6. Measure binary/dependency footprint, startup time, idle/peak RAM and CPU before deciding whether to package it.
 
 If a repaired fbdev provider proves unreliable, investigate a libnsfb RAM surface with a shared-memory/IPC bridge into Reborn's renderer, or a small DRM/GBM provider. Both are additional engineering; do not assume either exists.
 
