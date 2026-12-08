@@ -354,6 +354,7 @@ pub(crate) fn run() -> Result<(), String> {
         resume_art: None,
         art_owner: None,
         playlist_worker: playlists::Worker::spawn(Some(root.join("cache/playlists.json"))),
+        podcasts: runtime::Podcasts::new(headless)?,
         headless,
         last_activity: Instant::now(),
         query: Some(initial_catalog),
