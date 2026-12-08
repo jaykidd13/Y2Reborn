@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "name": "Vaporwave",
+  "author": "Y2 Customization Shop",
+  "version": "1.0.0",
+  "description": "Deep violet surfaces with bright magenta highlights.",
+  "palette": {
+    "bg": "#100B22",
+    "text": "#FFF5FF",
+    "muted": "#D2B6E8",
+    "dim": "#A88BC5",
+    "accent": "#FF66C4",
+    "sheet": "#211537",
+    "track": "#3C2855"
+  }
+}
