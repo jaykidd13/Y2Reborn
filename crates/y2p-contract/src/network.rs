@@ -30,6 +30,19 @@ pub struct Published {
     /// The saved network whose password failed (wpa_supplicant's id).
     #[serde(deserialize_with = "lenient::count")]
     pub failed_network_id: Option<u64>,
+    /// Additive HTTP-canary observation; absent on older platform releases.
+    #[serde(deserialize_with = "lenient::text")]
+    pub http_probe_state: Option<String>,
+    #[serde(deserialize_with = "lenient::is_true")]
+    pub portal_detected: bool,
+    #[serde(deserialize_with = "lenient::text")]
+    pub portal_url: Option<String>,
+    #[serde(deserialize_with = "lenient::number")]
+    pub http_probe_monotonic_s: Option<f64>,
+    #[serde(deserialize_with = "lenient::text")]
+    pub http_probe_association_id: Option<String>,
+    #[serde(deserialize_with = "lenient::text")]
+    pub http_probe_ip: Option<String>,
     #[serde(deserialize_with = "lenient::is_true")]
     pub radio_present: bool,
     #[serde(deserialize_with = "lenient::count")]
@@ -64,5 +77,77 @@ impl Published {
         self.ip_addresses
             .as_ref()
             .is_some_and(|addresses| addresses.iter().any(|a| a == address))
+    }
+
+    /// A portal result is actionable only when the canary is recent and tied to
+    /// the live association and address. Failed/unknown probes are never portals.
+    pub fn portal_url_for(&self, now: f64, association_id: &str, ip: &str) -> Option<&str> {
+        let age = now - self.http_probe_monotonic_s?;
+        if !(0.0..15.0).contains(&age)
+            || self.http_probe_state.as_deref() != Some("redirected")
+            || !self.portal_detected
+            || self.http_probe_association_id.as_deref() != Some(association_id)
+            || self.http_probe_ip.as_deref() != Some(ip)
+        {
+            return None;
+        }
+        let url = self.portal_url.as_deref()?;
+        if url.len() > 2048
+            || url.chars().any(char::is_control)
+            || !(url.starts_with("http://") || url.starts_with("https://"))
+        {
+            return None;
+        }
+        Some(url)
+    }
+}
+
+
+#[cfg(test)]
+mod portal_tests {
+    use super::Published;
+
+    #[test]
+    fn portal_requires_fresh_redirect_for_current_association_and_ip() {
+        let record: Published = serde_json::from_value(serde_json::json!({
+            "http_probe_state": "redirected", "portal_detected": true,
+            "portal_url": "http://login.example/", "http_probe_monotonic_s": 100.0,
+            "http_probe_association_id": "peer-a", "http_probe_ip": "192.0.2.10"
+        })).unwrap();
+        assert_eq!(record.portal_url_for(101.0, "peer-a", "192.0.2.10"), Some("http://login.example/"));
+        assert_eq!(record.portal_url_for(101.0, "peer-b", "192.0.2.10"), None);
+        assert_eq!(record.portal_url_for(101.0, "peer-a", "192.0.2.11"), None);
+        assert_eq!(record.portal_url_for(116.0, "peer-a", "192.0.2.10"), None);
+    }
+
+    #[test]
+    fn portal_rejects_non_redirects_and_untrusted_urls() {
+        for state in ["unknown", "failed", "clear", "unexpected"] {
+            let record: Published = serde_json::from_value(serde_json::json!({
+                "http_probe_state": state, "portal_detected": true,
+                "portal_url": "http://login.example/", "http_probe_monotonic_s": 100.0,
+                "http_probe_association_id": "peer-a", "http_probe_ip": "192.0.2.10"
+            })).unwrap();
+            assert_eq!(record.portal_url_for(101.0, "peer-a", "192.0.2.10"), None);
+        }
+        for url in ["javascript:alert(1)", "file:///etc/passwd", "http://bad\\n.example/"] {
+            let record: Published = serde_json::from_value(serde_json::json!({
+                "http_probe_state": "redirected", "portal_detected": true,
+                "portal_url": url, "http_probe_monotonic_s": 100.0,
+                "http_probe_association_id": "peer-a", "http_probe_ip": "192.0.2.10"
+            })).unwrap();
+            assert_eq!(record.portal_url_for(101.0, "peer-a", "192.0.2.10"), None);
+        }
+    }
+
+    #[test]
+    fn old_platform_records_remain_valid_without_portal_fields() {
+        let record: Published = serde_json::from_value(serde_json::json!({
+            "schema": 1, "boot_id": "boot-a", "monotonic_s": 100.0,
+            "state": "Online", "association_id": "peer-a",
+            "ip_addresses": ["192.0.2.10"]
+        })).unwrap();
+        assert!(record.online());
+        assert_eq!(record.portal_url_for(101.0, "peer-a", "192.0.2.10"), None);
     }
 }
