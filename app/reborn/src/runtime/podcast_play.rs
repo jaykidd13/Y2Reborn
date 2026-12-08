@@ -22,7 +22,7 @@ struct MusicSession {
     queue_entry_ids: Vec<reborn_core::QueueEntryId>,
     queue_position: usize,
     position_ms: u64,
-    was_playing: bool,
+    playback: PlaybackState,
 }
 
 pub(crate) struct Podcasts {
@@ -196,7 +196,7 @@ impl Runtime {
                 queue_entry_ids: self.model.queue_entry_ids.clone(),
                 queue_position: self.model.queue_position,
                 position_ms: self.model.position_ms,
-                was_playing: matches!(self.model.playback, PlaybackState::Playing | PlaybackState::Buffering),
+                playback: self.model.playback,
             });
         }
         self.ui.podcasts.state.start_episode(id);
@@ -225,13 +225,14 @@ impl Runtime {
         self.model.queue_entry_ids = saved.queue_entry_ids;
         self.model.queue_position = saved.queue_position.min(self.model.queue.len().saturating_sub(1));
         self.model.position_ms = saved.position_ms;
-        let was_playing = saved.was_playing;
+        let was_playing = matches!(saved.playback, PlaybackState::Playing | PlaybackState::Buffering);
+        let was_stopped = saved.playback == PlaybackState::Stopped;
         self.model.invalidate();
         self.podcasts.playing = None;
         self.ui.podcasts.state.current_episode = None;
         self.dirty.mark_both();
         self.checkpoint();
-        if self.model.current().is_some() {
+        if self.model.current().is_some() && !was_stopped {
             self.load()?;
             if !was_playing {
                 self.playback.hold(true);
