@@ -8,7 +8,7 @@ use reborn_core::podcasts::{
 use std::{
     collections::HashSet,
     fs,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     sync::mpsc::{channel, Receiver, Sender},
 };
 
@@ -58,26 +58,81 @@ pub struct Card {
 /// Downloads smaller than this are error pages, not audio.
 const MIN_AUDIO_BYTES: u64 = 16 * 1024;
 
+/// Local subscription lists are user-controlled SD-card input. Bound their
+/// size before reading/parsing them on the Y2's memory-constrained target.
+const MAX_FEED_LIST_BYTES: u64 = 256 * 1024;
+const MAX_OPML_BYTES: u64 = 1024 * 1024;
+const MAX_OPML_FILES: usize = 100;
+const MAX_PODCAST_DIRECTORY_ENTRIES: usize = 1000;
+const MAX_SHOW_FILES: usize = 256;
+const MAX_SHOWS: usize = 200;
+const MAX_SHOW_INDEX_BYTES: u64 = 512 * 1024;
+const MAX_FEEDS: usize = 200;
+const MIN_CARD_FREE_AFTER_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024;
+
+fn ensure_download_space(available_bytes: u64) -> Result<(), String> {
+    let required = reborn_platform::podcast_fetch::MAX_EPISODE_BYTES
+        .saturating_add(MIN_CARD_FREE_AFTER_DOWNLOAD_BYTES);
+    if available_bytes < required {
+        return Err(format!(
+            "Not enough free space on the SD card; at least {} MiB is required before a podcast download",
+            required / (1024 * 1024)
+        ));
+    }
+    Ok(())
+}
+
+/// Read only a regular file within its size budget; symlinks are not trusted
+/// as card content and must not redirect reads into internal storage.
+fn read_regular_file_limited(path: &Path, max_bytes: u64) -> Option<Vec<u8>> {
+    let metadata = fs::symlink_metadata(path).ok()?;
+    if !metadata.file_type().is_file() || metadata.len() > max_bytes {
+        return None;
+    }
+    let bytes = fs::read(path).ok()?;
+    (bytes.len() as u64 <= max_bytes).then_some(bytes)
+}
+
 /// The feed addresses in `Podcasts/feeds.txt` and `Podcasts/*.opml`.
 pub fn feeds(card: &Path) -> Vec<String> {
     let dir = card.join(FOLDER);
-    let mut out = fs::read(dir.join(FEEDS_FILE))
-        .map(|b| feed_urls(&String::from_utf8_lossy(&b)))
+    if !fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_dir()) {
+        return vec![];
+    }
+
+    let mut out = read_regular_file_limited(&dir.join(FEEDS_FILE), MAX_FEED_LIST_BYTES)
+        .map(|bytes| feed_urls(&String::from_utf8_lossy(&bytes)))
         .unwrap_or_default();
+    out.truncate(MAX_FEEDS);
+
     let mut lists: Vec<PathBuf> = fs::read_dir(&dir)
         .into_iter()
         .flatten()
         .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("opml"))
+        .take(MAX_PODCAST_DIRECTORY_ENTRIES)
+        .filter(|entry| {
+            entry.file_type().is_ok_and(|kind| kind.is_file())
+                && entry
+                    .path()
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("opml"))
         })
+        .map(|entry| entry.path())
         .collect();
     lists.sort();
+    lists.truncate(MAX_OPML_FILES);
+
     for list in lists {
-        let text = fs::read(&list).unwrap_or_default();
-        for url in reborn_core::feed::opml_urls(&String::from_utf8_lossy(&text)) {
+        if out.len() >= MAX_FEEDS {
+            return out;
+        }
+        let Some(bytes) = read_regular_file_limited(&list, MAX_OPML_BYTES) else {
+            continue;
+        };
+        for url in reborn_core::feed::opml_urls(&String::from_utf8_lossy(&bytes)) {
+            if out.len() >= MAX_FEEDS {
+                return out;
+            }
             if !out.contains(&url) {
                 out.push(url);
             }
@@ -90,21 +145,44 @@ pub fn feeds(card: &Path) -> Vec<String> {
 /// and which episodes' audio is there.
 pub fn read_card(card: &Path) -> Card {
     let dir = card.join(FOLDER);
+    if !fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_dir()) {
+        return Card::default();
+    }
     let mut shows: Vec<Show> = vec![];
     let mut on_card = HashSet::new();
-    for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
-        let Ok(bytes) = fs::read(entry.path().join(INDEX_FILE)) else {
+    for entry in fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .take(MAX_PODCAST_DIRECTORY_ENTRIES)
+    {
+        if shows.len() >= MAX_SHOWS {
+            break;
+        }
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
+        let show_dir = entry.path();
+        let Some(bytes) =
+            read_regular_file_limited(&show_dir.join(INDEX_FILE), MAX_SHOW_INDEX_BYTES)
+        else {
             continue;
         };
         let Ok(mut show) = serde_json::from_slice::<Show>(&bytes) else {
             continue;
         };
         show.folder = entry.file_name().to_string_lossy().into_owned();
-        let files: HashSet<String> = fs::read_dir(entry.path())
+        let files: HashSet<String> = fs::read_dir(&show_dir)
             .into_iter()
             .flatten()
             .flatten()
-            .map(|f| f.file_name().to_string_lossy().into_owned())
+            .take(MAX_SHOW_FILES)
+            .filter_map(|file| {
+                file.file_type()
+                    .ok()
+                    .filter(|kind| kind.is_file())
+                    .map(|_| file.file_name().to_string_lossy().into_owned())
+            })
             .collect();
         on_card.extend(
             show.episodes
@@ -130,16 +208,49 @@ pub fn read_card(card: &Path) -> Card {
 /// The podcast folder, with the marker that keeps its audio out of Songs.
 fn folder(card: &Path) -> Result<PathBuf, String> {
     let dir = card.join(FOLDER);
-    fs::create_dir_all(&dir).map_err(|e| format!("Couldn't make the Podcasts folder: {e}"))?;
+    match fs::symlink_metadata(&dir) {
+        Ok(metadata) if metadata.file_type().is_dir() => {}
+        Ok(_) => return Err("The Podcasts path on the SD card is not a regular directory".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir(&dir)
+                .map_err(|e| format!("Couldn't make the Podcasts folder: {e}"))?;
+        }
+        Err(error) => return Err(format!("Couldn't inspect the Podcasts folder: {error}")),
+    }
     let marker = dir.join(MARKER);
-    if !marker.exists() {
-        fs::write(
-            &marker,
-            b"Kept by Reborn: these episodes are listed under Podcasts, not Songs.\n",
-        )
-        .map_err(|e| e.to_string())?;
+    match fs::symlink_metadata(&marker) {
+        Ok(metadata) if metadata.file_type().is_file() => {}
+        Ok(_) => return Err("The Podcasts marker is not a regular file".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            fs::write(
+                &marker,
+                b"Kept by Reborn: these episodes are listed under Podcasts, not Songs.\n",
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        Err(error) => return Err(format!("Couldn't inspect the Podcasts marker: {error}")),
     }
     Ok(dir)
+}
+
+fn show_directory(base: &Path, name: &str, create: bool) -> Result<PathBuf, String> {
+    let mut components = Path::new(name).components();
+    if !matches!(components.next(), Some(Component::Normal(_))) || components.next().is_some() {
+        return Err("Invalid podcast show folder".into());
+    }
+    if !fs::symlink_metadata(base).is_ok_and(|m| m.file_type().is_dir()) {
+        return Err("The Podcasts folder is not a regular directory".into());
+    }
+    let dir = base.join(name);
+    match fs::symlink_metadata(&dir) {
+        Ok(metadata) if metadata.file_type().is_dir() => Ok(dir),
+        Ok(_) => Err("The podcast show folder is not a regular directory".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && create => {
+            fs::create_dir(&dir).map_err(|e| e.to_string())?;
+            Ok(dir)
+        }
+        Err(error) => Err(format!("Couldn't open the podcast show folder: {error}")),
+    }
 }
 
 /// Reads every listed feed and writes each show's index; shows already on
@@ -179,7 +290,8 @@ pub fn refresh(card: &Path, fetch: &dyn Fetch) -> Result<(Card, Vec<String>), St
             }
         };
         let bytes = serde_json::to_vec(&show).map_err(|e| e.to_string())?;
-        reborn_core::atomic_write(&dir.join(&show.folder).join(INDEX_FILE), &bytes)
+        let show_dir = show_directory(&dir, &show.folder, true)?;
+        reborn_core::atomic_write(&show_dir.join(INDEX_FILE), &bytes)
             .map_err(|e| format!("Couldn't write to the SD card: {e}"))?;
     }
     if failed.len() == urls.len() {
@@ -200,13 +312,15 @@ pub fn download(
     fetch: &dyn Fetch,
     started: impl FnOnce(&Path),
 ) -> Result<(), String> {
-    let dir = folder(card)?.join(show_folder);
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let base = folder(card)?;
+    let dir = show_directory(&base, show_folder, true)?;
     let name = episode.file_name();
     let dest = dir.join(&name);
     if dest.is_file() {
         return Ok(());
     }
+    let available = reborn_platform::free_bytes(card)?;
+    ensure_download_space(available)?;
     let part = dir.join(format!("{name}.part"));
     let _ = fs::remove_file(&part);
     started(&part);
@@ -230,7 +344,10 @@ pub fn download(
 
 /// Deletes an episode's audio (and any partial download) from the card.
 pub fn delete(card: &Path, show_folder: &str, episode: &Episode) {
-    let dir = card.join(FOLDER).join(show_folder);
+    let base = card.join(FOLDER);
+    let Ok(dir) = show_directory(&base, show_folder, false) else {
+        return;
+    };
     let name = episode.file_name();
     let _ = fs::remove_file(dir.join(format!("{name}.part")));
     let _ = fs::remove_file(dir.join(name));
@@ -607,4 +724,153 @@ mod tests {
         assert_eq!(load_state(&root), Default::default());
         fs::remove_dir_all(root).unwrap();
     }
+    #[test]
+    fn local_subscription_inputs_are_bounded_and_feed_count_is_capped() {
+        let card = card("bounded-subscriptions");
+        let dir = card.join(FOLDER);
+
+        fs::write(
+            dir.join(FEEDS_FILE),
+            vec![b'x'; MAX_FEED_LIST_BYTES as usize + 1],
+        )
+        .unwrap();
+        assert!(feeds(&card).is_empty());
+
+        let subscriptions = (0..MAX_FEEDS + 1)
+            .map(|i| format!("https://feeds.example.org/{i}.xml"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        fs::write(dir.join(FEEDS_FILE), subscriptions).unwrap();
+        assert_eq!(feeds(&card).len(), MAX_FEEDS);
+
+        fs::write(dir.join("oversized.opml"), vec![b'x'; MAX_OPML_BYTES as usize + 1])
+            .unwrap();
+        assert_eq!(feeds(&card).len(), MAX_FEEDS);
+        fs::remove_dir_all(card).unwrap();
+    }
+
+    #[test]
+    fn oversized_show_indexes_are_ignored() {
+        let card = card("bounded-index");
+        let show = card.join(FOLDER).join("Garden");
+        fs::create_dir_all(&show).unwrap();
+        fs::write(
+            show.join(INDEX_FILE),
+            vec![b'x'; MAX_SHOW_INDEX_BYTES as usize + 1],
+        )
+        .unwrap();
+        assert!(read_card(&card).shows.is_empty());
+        fs::remove_dir_all(card).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn subscription_and_show_symlinks_are_not_followed() {
+        use std::os::unix::fs::symlink;
+
+        let card = card("no-symlinks");
+        let dir = card.join(FOLDER);
+        let external = card.join("external.txt");
+        fs::write(&external, "https://feeds.example.org/outside.xml").unwrap();
+        symlink(&external, dir.join(FEEDS_FILE)).unwrap();
+        assert!(feeds(&card).is_empty());
+        fs::remove_file(dir.join(FEEDS_FILE)).unwrap();
+
+        let external_opml = card.join("external.opml");
+        fs::write(
+            &external_opml,
+            format!("<opml><body><outline xmlUrl=\"{GARDEN}\"/></body></opml>"),
+        )
+        .unwrap();
+        symlink(&external_opml, dir.join("linked.opml")).unwrap();
+        assert!(feeds(&card).is_empty());
+
+        let external_show = card.join("external-show");
+        fs::create_dir_all(&external_show).unwrap();
+        fs::write(external_show.join(INDEX_FILE), b"{}").unwrap();
+        symlink(&external_show, dir.join("Linked Show")).unwrap();
+        assert!(read_card(&card).shows.is_empty());
+
+        fs::remove_dir_all(card).unwrap();
+    }
+ 
+    #[cfg(unix)]
+    #[test]
+    fn podcast_folder_symlinks_are_never_followed_for_reads_or_writes() {
+        use std::os::unix::fs::symlink;
+
+        let card = card("podcasts-folder-symlink");
+        let dir = card.join(FOLDER);
+        fs::remove_dir_all(&dir).unwrap();
+        let external = card.join("outside-podcasts");
+        let show_dir = external.join("Garden");
+        fs::create_dir_all(&show_dir).unwrap();
+        let show = reborn_core::feed::parse_rss(
+            GARDEN,
+            &rss("Garden", &[("episode-1", "01 Oct 2025 00:00:00 GMT")]),
+        )
+        .unwrap();
+        fs::write(
+            show_dir.join(INDEX_FILE),
+            serde_json::to_vec(&show).unwrap(),
+        )
+        .unwrap();
+        symlink(&external, &dir).unwrap();
+
+        assert!(feeds(&card).is_empty());
+        assert!(read_card(&card).shows.is_empty());
+        assert!(folder(&card).is_err());
+        assert!(download(
+            &card,
+            "../outside-podcasts/Garden",
+            GARDEN,
+            &show.episodes[0],
+            &Fixture::default(),
+            |_| {},
+        )
+        .is_err());
+        fs::remove_dir_all(card).unwrap();
+    }
+
+    #[test]
+    fn show_folder_names_cannot_escape_the_podcasts_directory() {
+        let card = card("unsafe-show-path");
+        let base = folder(&card).unwrap();
+        for name in ["../outside", "nested/show", ""] {
+            assert!(show_directory(&base, name, true).is_err());
+        }
+        assert!(!card.join("outside").exists());
+        fs::remove_dir_all(card).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refresh_does_not_write_through_a_show_folder_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let card = card("refresh-show-symlink");
+        let dir = card.join(FOLDER);
+        let outside = card.join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        symlink(&outside, dir.join("Garden")).unwrap();
+        fs::write(dir.join(FEEDS_FILE), GARDEN).unwrap();
+
+        let mut fetch = Fixture::default();
+        fetch.feeds.insert(
+            GARDEN.into(),
+            rss("Garden", &[("episode-1", "01 Oct 2025 00:00:00 GMT")]),
+        );
+        assert!(refresh(&card, &fetch).is_err());
+        assert!(!outside.join(INDEX_FILE).exists());
+        fs::remove_dir_all(card).unwrap();
+    }
+
+    #[test]
+    fn podcast_download_requires_space_for_maximum_file_and_reserve() {
+        let required = reborn_platform::podcast_fetch::MAX_EPISODE_BYTES
+            + MIN_CARD_FREE_AFTER_DOWNLOAD_BYTES;
+        assert!(ensure_download_space(required).is_ok());
+        assert!(ensure_download_space(required - 1).is_err());
+    }
+
 }
