@@ -379,6 +379,11 @@ impl Runtime {
         if !self.podcasts.loaded {
             self.podcasts.loaded = true;
             self.ui.podcasts.state = podcasts::load_state(&self.root);
+            // A process restart ends the active episode, but keeps its saved
+            // resume point and upcoming queue for an explicit user restart.
+            if self.ui.podcasts.state.current_episode.take().is_some() {
+                self.ui.podcasts.dirty = true;
+            }
         }
         self.ui.podcasts.now = unix_now();
         let card = self.podcast_card();
