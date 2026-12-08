@@ -57,6 +57,12 @@ pub enum Screen {
     Customize,
     /// The audiobooks: in progress first, then new, then finished.
     Audiobooks,
+    /// Podcast subscriptions and downloaded episodes, kept apart from Songs.
+    Podcasts,
+    /// One podcast show; the navigation filter holds its SD-card folder.
+    PodcastShow,
+    /// One podcast episode; the navigation filter holds its stable episode ID.
+    PodcastEpisode,
     /// One audiobook (`navigation.filter` is its key): buttons and chapters.
     Book,
     /// The library's films (video files), each opened on Now Playing.
