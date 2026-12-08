@@ -346,6 +346,7 @@ impl Runtime {
             }
             Effect::PlayBook(key, start) => self.start_book(&key, start)?,
             Effect::PodcastRefresh => self.podcast_refresh(),
+            Effect::PodcastExport => self.podcast_export(),
             Effect::PodcastDownload => self.podcast_next_download(),
             Effect::PlayEpisode(id) => self.play_episode(&id)?,
             Effect::SetPodcastSpeed(percent) => self.set_podcast_speed(percent)?,
