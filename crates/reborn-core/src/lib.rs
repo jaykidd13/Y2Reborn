@@ -2715,3 +2715,28 @@ mod queue_window_tests {
         assert_eq!(restored.queue_entry_ids.len(), MAX_QUEUE);
     }
 }
+
+#[cfg(test)]
+mod podcast_track_tests {
+    use super::*;
+
+    #[test]
+    fn podcast_folder_tracks_are_not_music_or_video() {
+        let episode = Track {
+            path: PathBuf::from("/media/sd/Podcasts/Show/episode.mp3"),
+            online: true,
+            ..Default::default()
+        };
+        assert!(episode.is_podcast());
+        assert!(!episode.is_music());
+        assert!(!episode.is_video());
+        let song = Track {
+            path: PathBuf::from("/media/sd/Music/song.mp3"),
+            online: true,
+            ..Default::default()
+        };
+        assert!(!song.is_podcast());
+        assert!(song.is_music());
+    }
+}
+
