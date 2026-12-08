@@ -3,7 +3,10 @@
 //! CA bundle). Errors are worded for the UI.
 use std::{
     path::Path,
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::Duration,
 };
 
 /// Feeds larger than this are refused (long-running shows reach a few MB).
@@ -58,18 +61,52 @@ pub fn feed(url: &str, plain_ok: bool) -> Result<Vec<u8>, String> {
 /// Downloads `url` into `dest` (replacing it). A transfer that stalls for a
 /// minute is given up.
 pub fn download(url: &str, dest: &Path, plain_ok: bool) -> Result<(), String> {
-    let status = curl(url, MAX_EPISODE_BYTES, plain_ok)?
+    download_cancellable(url, dest, plain_ok, &AtomicBool::new(false))
+}
+
+/// Runs curl as a child so the worker can terminate an in-flight transfer.
+/// The caller owns the cancellation flag and may set it from the UI thread.
+pub fn download_cancellable(
+    url: &str,
+    dest: &Path,
+    plain_ok: bool,
+    cancelled: &AtomicBool,
+) -> Result<(), String> {
+    if cancelled.load(Ordering::Acquire) {
+        return Err("Download cancelled".into());
+    }
+    let mut child = curl(url, MAX_EPISODE_BYTES, plain_ok)?
         .args(["--speed-limit", "1000", "--speed-time", "60", "--output"])
         .arg(dest)
         .arg(url)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status()
+        .spawn()
         .map_err(|e| format!("curl unavailable: {e}"))?;
+    let status = wait_or_cancel(&mut child, cancelled)?;
     if !status.success() {
         return Err(failure(status.code()));
     }
     Ok(())
+}
+
+fn wait_or_cancel(child: &mut Child, cancelled: &AtomicBool) -> Result<std::process::ExitStatus, String> {
+    loop {
+        if cancelled.load(Ordering::Acquire) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Download cancelled".into());
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) => thread::sleep(Duration::from_millis(100)),
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("Couldn't monitor download: {error}"));
+            }
+        }
+    }
 }
 
 fn failure(code: Option<i32>) -> String {
@@ -88,6 +125,37 @@ fn failure(code: Option<i32>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancelled_download_never_spawns_curl() {
+        let cancelled = AtomicBool::new(true);
+        let dest = std::env::temp_dir().join("reborn-cancelled-download.part");
+        assert_eq!(
+            download_cancellable("https://media.example.org/episode.mp3", &dest, false, &cancelled),
+            Err("Download cancelled".into())
+        );
+        assert!(!dest.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancellation_kills_a_running_child_process() {
+        use std::sync::Arc;
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let trigger = Arc::clone(&cancelled);
+        let mut child = Command::new("sh")
+            .args(["-c", "exec sleep 5"])
+            .spawn()
+            .unwrap();
+        let setter = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(150));
+            trigger.store(true, Ordering::Release);
+        });
+        let result = wait_or_cancel(&mut child, &cancelled);
+        setter.join().unwrap();
+        assert_eq!(result.unwrap_err(), "Download cancelled");
+        assert!(child.try_wait().unwrap().is_some());
+    }
 
     #[test]
     fn only_web_addresses_reach_curl() {

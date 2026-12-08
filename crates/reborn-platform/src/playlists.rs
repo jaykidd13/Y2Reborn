@@ -63,6 +63,7 @@ pub fn hidden(name: &str) -> bool {
 pub fn hidden_or_system(name: &str) -> bool {
     hidden(name)
         || [
+            reborn_core::podcasts::FOLDER,
             "System Volume Information",
             "$RECYCLE.BIN",
             "LOST.DIR",
@@ -570,5 +571,16 @@ mod tests {
         found.sort();
         assert_eq!(found, ["Music/Album/album.M3U", "Playlists/Mix.m3u8"]);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+
+#[cfg(test)]
+mod podcast_folder_tests {
+    #[test]
+    fn podcasts_are_reserved_from_music_and_playlist_discovery() {
+        assert!(super::hidden_or_system("Podcasts"));
+        assert!(super::hidden_or_system("podcasts"));
+        assert!(!super::hidden_or_system("Music"));
     }
 }

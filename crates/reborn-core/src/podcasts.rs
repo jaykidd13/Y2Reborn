@@ -21,6 +21,8 @@ pub const MARKER: &str = ".reborn-podcasts";
 /// Episodes kept in a show's index (the newest; older ones stay while their
 /// audio is on the card).
 pub const MAX_EPISODES: usize = 50;
+/// Keep the independent Up Next list bounded on the 1 GB-class player.
+pub const MAX_QUEUE: usize = 50;
 /// When a feed has new episodes, this many of the newest download by
 /// themselves; others are downloaded from their page.
 pub const AUTO_DOWNLOAD: usize = 1;
@@ -275,7 +277,12 @@ impl PodcastState {
 
     /// Add an upcoming episode once. When next=true it is placed at the front.
     pub fn enqueue(&mut self, id: &str, next: bool) -> bool {
-        if self.current_episode.as_deref() == Some(id) || self.queue.iter().any(|queued| queued == id) {
+        if id.is_empty()
+            || id.len() > 256
+            || self.queue.len() >= MAX_QUEUE
+            || self.current_episode.as_deref() == Some(id)
+            || self.queue.iter().any(|queued| queued == id)
+        {
             return false;
         }
         if next {
@@ -492,6 +499,19 @@ mod tests {
         let migrated: PodcastState = serde_json::from_str(old).unwrap();
         assert!(migrated.queue.is_empty());
         assert!(migrated.current_episode.is_none());
+    }
+
+    #[test]
+    fn podcast_queue_has_a_fixed_bound_and_rejects_untrusted_ids() {
+        let mut state = PodcastState::default();
+        assert!(!state.enqueue("", false));
+        assert!(!state.enqueue(&"x".repeat(257), false));
+        for n in 0..MAX_QUEUE {
+            assert!(state.enqueue(&format!("episode-{n}"), false));
+        }
+        assert_eq!(state.queue.len(), MAX_QUEUE);
+        assert!(!state.enqueue("one-too-many", false));
+        assert!(!state.enqueue("episode-0", true));
     }
 
     #[test]

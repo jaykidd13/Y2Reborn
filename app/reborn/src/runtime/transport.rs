@@ -76,7 +76,15 @@ impl Runtime {
         // A station is never pre-opened for gapless playback: that would start
         // a second network transfer.
         // (`upcoming` leaves stations and Repeat One without a next song.)
-        let (queue, queue_entry_ids) = self.model.upcoming(UPCOMING);
+        let book_speed = self.model.book_part().map(|(book, _)| book.speed);
+        let podcast_speed = self.podcast_speed();
+        // A podcast is its own queue: music shuffle/repeat/gapless never add
+        // songs or replay the episode behind the podcast controller's back.
+        let (queue, queue_entry_ids) = if podcast_speed.is_some() {
+            (Vec::new(), Vec::new())
+        } else {
+            self.model.upcoming(UPCOMING)
+        };
         let eq = self.model.settings.active_eq();
         let loaded = (self.model.settings.replay_gain, eq.clone());
         let fade_in = dsp_rise_fades(self.loaded_dsp.as_ref(), &loaded);
@@ -87,13 +95,13 @@ impl Runtime {
             preamp_db: eq.as_ref().map_or(0.0, |(preamp, _)| *preamp),
             eq_bands: eq.map(|(_, bands)| bands).unwrap_or_default(),
             // A book's parts follow each other without a crossfade.
-            crossfade_ms: if self.model.book_part().is_some() {
+            crossfade_ms: if book_speed.is_some() || podcast_speed.is_some() {
                 0
             } else {
                 self.model.settings.crossfade_ms
             },
-            // A book's own speed; music always plays at its own.
-            speed: self.model.book_part().map_or(1.0, |(book, _)| book.speed),
+            // Audiobooks and podcasts use independent, pitch-preserving tempo; music stays normal.
+            speed: book_speed.or(podcast_speed).unwrap_or(1.0),
         };
         let request_parts = (
             track,
@@ -103,7 +111,7 @@ impl Runtime {
             self.model.position_ms,
             generation,
             dsp,
-            self.model.settings.gapless_enabled,
+            self.model.settings.gapless_enabled && podcast_speed.is_none(),
             self.log.correlation(),
             fade_in,
         );

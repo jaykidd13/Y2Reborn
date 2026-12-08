@@ -7,6 +7,8 @@ pub(crate) use audio::keep_live_parts;
 mod effects;
 mod idle;
 mod platform;
+mod podcast_play;
+pub(crate) use podcast_play::Podcasts;
 mod queue;
 mod radio;
 mod saver;

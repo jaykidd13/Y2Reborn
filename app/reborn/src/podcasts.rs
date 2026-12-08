@@ -6,10 +6,11 @@ use reborn_core::podcasts::{
     self, feed_urls, folder_name, Episode, Show, FEEDS_FILE, FOLDER, INDEX_FILE, MARKER,
 };
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
+    io::Read,
     path::{Path, PathBuf},
-    sync::mpsc::{channel, Receiver, Sender},
+    sync::{atomic::AtomicBool, mpsc::{channel, Receiver, Sender}, Arc, Mutex},
 };
 
 /// How feeds and audio are fetched (curl on the player, fixtures in tests).
@@ -17,7 +18,7 @@ use std::{
 pub trait Fetch {
     fn feed(&self, url: &str, plain_ok: bool) -> Result<Vec<u8>, String>;
     /// Writes the audio at `url` to `dest`.
-    fn download(&self, url: &str, dest: &Path, plain_ok: bool) -> Result<(), String>;
+    fn download(&self, url: &str, dest: &Path, plain_ok: bool, cancelled: &AtomicBool) -> Result<(), String>;
 }
 
 struct Curl;
@@ -26,8 +27,8 @@ impl Fetch for Curl {
     fn feed(&self, url: &str, plain_ok: bool) -> Result<Vec<u8>, String> {
         reborn_platform::podcast_fetch::feed(url, plain_ok)
     }
-    fn download(&self, url: &str, dest: &Path, plain_ok: bool) -> Result<(), String> {
-        reborn_platform::podcast_fetch::download(url, dest, plain_ok)
+    fn download(&self, url: &str, dest: &Path, plain_ok: bool, cancelled: &AtomicBool) -> Result<(), String> {
+        reborn_platform::podcast_fetch::download_cancellable(url, dest, plain_ok, cancelled)
     }
 }
 
@@ -57,28 +58,40 @@ pub struct Card {
 
 /// Downloads smaller than this are error pages, not audio.
 const MIN_AUDIO_BYTES: u64 = 16 * 1024;
+/// Bound local metadata and directory enumeration on the low-memory player.
+const MAX_FEED_LIST_BYTES: usize = 256 * 1024;
+const MAX_OPML_BYTES: usize = 1024 * 1024;
+const MAX_SHOW_INDEX_BYTES: usize = 2 * 1024 * 1024;
+const MAX_FEEDS: usize = 100;
+const MAX_SHOWS: usize = 100;
+
+fn read_bounded(path: &Path, limit: usize) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    fs::File::open(path).ok()?.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() <= limit).then_some(bytes)
+}
 
 /// The feed addresses in `Podcasts/feeds.txt` and `Podcasts/*.opml`.
 pub fn feeds(card: &Path) -> Vec<String> {
     let dir = card.join(FOLDER);
-    let mut out = fs::read(dir.join(FEEDS_FILE))
+    let mut out = read_bounded(&dir.join(FEEDS_FILE), MAX_FEED_LIST_BYTES)
         .map(|b| feed_urls(&String::from_utf8_lossy(&b)))
         .unwrap_or_default();
+    out.truncate(MAX_FEEDS);
     let mut lists: Vec<PathBuf> = fs::read_dir(&dir)
         .into_iter()
         .flatten()
         .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("opml"))
-        })
+        .filter(|entry| entry.path().extension().is_some_and(|e| e.eq_ignore_ascii_case("opml")))
+        .take(MAX_FEEDS)
+        .map(|entry| entry.path())
         .collect();
     lists.sort();
     for list in lists {
-        let text = fs::read(&list).unwrap_or_default();
-        for url in reborn_core::feed::opml_urls(&String::from_utf8_lossy(&text)) {
-            if !out.contains(&url) {
+        if out.len() >= MAX_FEEDS { break; }
+        let Some(bytes) = read_bounded(&list, MAX_OPML_BYTES) else { continue; };
+        for url in reborn_core::feed::opml_urls(&String::from_utf8_lossy(&bytes)) {
+            if !out.contains(&url) && out.len() < MAX_FEEDS {
                 out.push(url);
             }
         }
@@ -93,17 +106,21 @@ pub fn read_card(card: &Path) -> Card {
     let mut shows: Vec<Show> = vec![];
     let mut on_card = HashSet::new();
     for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
-        let Ok(bytes) = fs::read(entry.path().join(INDEX_FILE)) else {
+        if shows.len() >= MAX_SHOWS { break; }
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) { continue; }
+        let Some(bytes) = read_bounded(&entry.path().join(INDEX_FILE), MAX_SHOW_INDEX_BYTES) else {
             continue;
         };
         let Ok(mut show) = serde_json::from_slice::<Show>(&bytes) else {
             continue;
         };
+        show.episodes.truncate(reborn_core::podcasts::MAX_EPISODES);
         show.folder = entry.file_name().to_string_lossy().into_owned();
         let files: HashSet<String> = fs::read_dir(entry.path())
             .into_iter()
             .flatten()
             .flatten()
+            .take(reborn_core::podcasts::MAX_EPISODES * 3)
             .map(|f| f.file_name().to_string_lossy().into_owned())
             .collect();
         on_card.extend(
@@ -115,15 +132,10 @@ pub fn read_card(card: &Path) -> Card {
         shows.push(show);
     }
     let order = feeds(card);
-    shows.sort_by_key(|s| {
-        (
-            order
-                .iter()
-                .position(|f| *f == s.feed)
-                .unwrap_or(usize::MAX),
-            s.title.to_lowercase(),
-        )
-    });
+    shows.sort_by_key(|s| (
+        order.iter().position(|f| *f == s.feed).unwrap_or(usize::MAX),
+        s.title.to_lowercase(),
+    ));
     Card { shows, on_card }
 }
 
@@ -198,6 +210,7 @@ pub fn download(
     feed: &str,
     episode: &Episode,
     fetch: &dyn Fetch,
+    cancelled: &AtomicBool,
     started: impl FnOnce(&Path),
 ) -> Result<(), String> {
     let dir = folder(card)?.join(show_folder);
@@ -213,9 +226,11 @@ pub fn download(
     let plain_ok = podcasts::is_plain_http(feed);
     let fetched = https_first(&episode.url, plain_ok, |u, plain| {
         let _ = fs::remove_file(&part);
-        fetch.download(u, &part, plain)
+        if cancelled.load(std::sync::atomic::Ordering::Acquire) { return Err("Download cancelled".into()); }
+        fetch.download(u, &part, plain, cancelled)
     })
     .and_then(|()| {
+        if cancelled.load(std::sync::atomic::Ordering::Acquire) { return Err("Download cancelled".into()); }
         let size = fs::metadata(&part).map_or(0, |m| m.len());
         if size < MIN_AUDIO_BYTES {
             return Err("The download was empty".into());
@@ -261,11 +276,18 @@ struct DownloadJob {
     folder: String,
     feed: String,
     episode: Episode,
+    cancelled: Arc<AtomicBool>,
+}
+
+#[derive(Default)]
+struct DownloadControl {
+    tokens: HashMap<String, Arc<AtomicBool>>,
 }
 
 pub struct Worker {
     feeds: Sender<FeedJob>,
     downloads: Sender<DownloadJob>,
+    download_control: Arc<Mutex<DownloadControl>>,
     pub replies: Receiver<Reply>,
 }
 
@@ -274,10 +296,13 @@ impl Worker {
         let (reply, replies) = channel();
         let (feeds, feed_jobs) = channel::<FeedJob>();
         let (downloads, download_jobs) = channel::<DownloadJob>();
+        let download_control = Arc::new(Mutex::new(DownloadControl::default()));
+        let worker_control = Arc::clone(&download_control);
         let tx = reply.clone();
         std::thread::Builder::new()
             .name("podcast-feeds".into())
             .spawn(move || {
+                reborn_platform::lower_thread_priority();
                 while let Ok(job) = feed_jobs.recv() {
                     let sent = match job {
                         FeedJob::Read(card) => {
@@ -297,21 +322,40 @@ impl Worker {
         std::thread::Builder::new()
             .name("podcast-download".into())
             .spawn(move || {
+                reborn_platform::lower_thread_priority();
                 while let Ok(job) = download_jobs.recv() {
                     let id = job.episode.id.clone();
-                    let result = download(
-                        &job.card,
-                        &job.folder,
-                        &job.feed,
-                        &job.episode,
-                        &Curl,
-                        |part| {
-                            let _ = reply.send(Reply::Started {
-                                id: id.clone(),
-                                part: part.to_owned(),
-                            });
-                        },
-                    );
+                    let cancelled = Arc::clone(&job.cancelled);
+                    let mut result = if cancelled.load(std::sync::atomic::Ordering::Acquire) {
+                        Err("Download cancelled".into())
+                    } else {
+                        download(
+                            &job.card,
+                            &job.folder,
+                            &job.feed,
+                            &job.episode,
+                            &Curl,
+                            &cancelled,
+                            |part| {
+                                let _ = reply.send(Reply::Started {
+                                    id: id.clone(),
+                                    part: part.to_owned(),
+                                });
+                            },
+                        )
+                    };
+                    // Close the tiny check/rename race: if cancellation
+                    // arrived while the final rename was in flight, remove
+                    // the just-published file before reporting completion.
+                    if cancelled.load(std::sync::atomic::Ordering::Acquire) {
+                        delete(&job.card, &job.folder, &job.episode);
+                        result = Err("Download cancelled".into());
+                    }
+                    if let Ok(mut control) = worker_control.lock() {
+                        if control.tokens.get(&id).is_some_and(|token| Arc::ptr_eq(token, &cancelled)) {
+                            control.tokens.remove(&id);
+                        }
+                    }
                     if reply.send(Reply::Downloaded { id, result }).is_err() {
                         break;
                     }
@@ -320,6 +364,7 @@ impl Worker {
         Ok(Self {
             feeds,
             downloads,
+            download_control,
             replies,
         })
     }
@@ -332,15 +377,36 @@ impl Worker {
         self.feeds.send(FeedJob::Refresh(card)).is_ok()
     }
 
+    pub fn cancel_download(&self, id: &str) {
+        if let Ok(control) = self.download_control.lock() {
+            if let Some(flag) = control.tokens.get(id) {
+                flag.store(true, std::sync::atomic::Ordering::Release);
+            }
+        }
+    }
+
     pub fn download(&self, card: PathBuf, show: &Show, episode: Episode) -> bool {
-        self.downloads
-            .send(DownloadJob {
-                card,
-                folder: show.folder.clone(),
-                feed: show.feed.clone(),
-                episode,
-            })
-            .is_ok()
+        let id = episode.id.clone();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let job = DownloadJob {
+            card,
+            folder: show.folder.clone(),
+            feed: show.feed.clone(),
+            episode,
+            cancelled: Arc::clone(&cancelled),
+        };
+        let Ok(mut control) = self.download_control.lock() else { return false; };
+        // An episode ID is the cancellation key. Never let a second queued
+        // request replace the first job's token and make it uncancellable.
+        if control.tokens.contains_key(&id) {
+            return false;
+        }
+        control.tokens.insert(id.clone(), cancelled);
+        if self.downloads.send(job).is_err() {
+            control.tokens.remove(&id);
+            return false;
+        }
+        true
     }
 }
 
@@ -349,17 +415,27 @@ pub fn state_path(root: &Path) -> PathBuf {
     root.join("state/podcasts.json")
 }
 
+const MAX_PODCAST_STATE_BYTES: usize = 1024 * 1024;
+
 pub fn load_state(root: &Path) -> podcasts::PodcastState {
-    fs::read(state_path(root))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    let Ok(file) = fs::File::open(state_path(root)) else { return podcasts::PodcastState::default(); };
+    if file.take(MAX_PODCAST_STATE_BYTES as u64 + 1).read_to_end(&mut bytes).is_err()
+        || bytes.len() > MAX_PODCAST_STATE_BYTES
+    {
+        return podcasts::PodcastState::default();
+    }
+    serde_json::from_slice(&bytes).unwrap_or_default()
 }
 
 /// Atomically persists podcast listening, downloads and the independent speed setting.
 pub fn save_state(root: &Path, state: &podcasts::PodcastState) -> Result<(), String> {
     fs::create_dir_all(root.join("state")).map_err(|e| e.to_string())?;
     let bytes = serde_json::to_vec(state).map_err(|e| e.to_string())?;
+    if bytes.len() > MAX_PODCAST_STATE_BYTES {
+        return Err("Podcast listening state exceeds the 1 MiB safety limit".into());
+    }
     reborn_core::atomic_write(&state_path(root), &bytes).map_err(|e| e.to_string())
 }
 
@@ -395,7 +471,8 @@ mod tests {
                 .map(|f| f.clone().into_bytes())
                 .ok_or_else(|| "The podcast's server refused the request".into())
         }
-        fn download(&self, url: &str, dest: &Path, plain_ok: bool) -> Result<(), String> {
+        fn download(&self, url: &str, dest: &Path, plain_ok: bool, cancelled: &AtomicBool) -> Result<(), String> {
+            if cancelled.load(std::sync::atomic::Ordering::Acquire) { return Err("Download cancelled".into()); }
             self.ask(url, plain_ok)?;
             let bytes = self.audio.get(url).ok_or("No internet connection")?;
             fs::write(dest, bytes).map_err(|e| e.to_string())
@@ -440,6 +517,20 @@ mod tests {
         )
         .unwrap();
         assert_eq!(feeds(&card), [GARDEN, KITCHEN]);
+        fs::remove_dir_all(card).unwrap();
+    }
+
+    #[test]
+    fn local_feed_lists_opml_and_show_indexes_are_bounded() {
+        let card = card("bounded-metadata");
+        fs::write(card.join(FOLDER).join(FEEDS_FILE), vec![b'x'; MAX_FEED_LIST_BYTES + 1]).unwrap();
+        assert!(feeds(&card).is_empty());
+        fs::write(card.join(FOLDER).join(FEEDS_FILE), (0..MAX_FEEDS + 5)
+            .map(|n| format!("https://feeds.example.org/{n}.xml\n")).collect::<String>()).unwrap();
+        assert_eq!(feeds(&card).len(), MAX_FEEDS);
+        fs::create_dir_all(card.join(FOLDER).join("Huge")).unwrap();
+        fs::write(card.join(FOLDER).join("Huge").join(INDEX_FILE), vec![b'x'; MAX_SHOW_INDEX_BYTES + 1]).unwrap();
+        assert!(read_card(&card).shows.is_empty());
         fs::remove_dir_all(card).unwrap();
     }
 
@@ -508,7 +599,7 @@ mod tests {
             .audio
             .insert(episode.url.clone(), vec![7; MIN_AUDIO_BYTES as usize]);
         let mut part = None;
-        download(&card, "Garden", GARDEN, &episode, &fetch, |p| {
+        download(&card, "Garden", GARDEN, &episode, &fetch, &AtomicBool::new(false), |p| {
             part = Some(p.to_owned())
         })
         .unwrap();
@@ -518,19 +609,46 @@ mod tests {
         assert!(!dir.join("0123456789abcdef.mp3.part").exists());
         // Already there: nothing is fetched again.
         fetch.asked.borrow_mut().clear();
-        download(&card, "Garden", GARDEN, &episode, &fetch, |_| {}).unwrap();
+        download(&card, "Garden", GARDEN, &episode, &fetch, &AtomicBool::new(false), |_| {}).unwrap();
         assert!(fetch.asked.borrow().is_empty());
         delete(&card, "Garden", &episode);
         assert!(!dir.join("0123456789abcdef.mp3").exists());
         // An error page instead of audio, and a failed transfer, leave nothing.
         fetch.audio.insert(episode.url.clone(), b"<html>".to_vec());
         assert_eq!(
-            download(&card, "Garden", GARDEN, &episode, &fetch, |_| {}).unwrap_err(),
+            download(&card, "Garden", GARDEN, &episode, &fetch, &AtomicBool::new(false), |_| {}).unwrap_err(),
             "The download was empty"
         );
         fetch.audio.clear();
-        assert!(download(&card, "Garden", GARDEN, &episode, &fetch, |_| {}).is_err());
+        assert!(download(&card, "Garden", GARDEN, &episode, &fetch, &AtomicBool::new(false), |_| {}).is_err());
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+        fs::remove_dir_all(card).unwrap();
+    }
+
+    #[test]
+    fn cancelled_download_removes_partial_file_and_never_publishes_audio() {
+        let card = card("cancel-download");
+        let episode = Episode {
+            id: "0123456789abcdef".into(),
+            url: "https://media.example.org/g1.mp3".into(),
+            ..Default::default()
+        };
+        let cancelled = AtomicBool::new(true);
+        let mut started = false;
+        let result = download(
+            &card,
+            "Garden",
+            GARDEN,
+            &episode,
+            &Fixture::default(),
+            &cancelled,
+            |_| started = true,
+        );
+        assert_eq!(result, Err("Download cancelled".into()));
+        assert!(started);
+        let dir = card.join(FOLDER).join("Garden");
+        assert!(!dir.join("0123456789abcdef.mp3.part").exists());
+        assert!(!dir.join("0123456789abcdef.mp3").exists());
         fs::remove_dir_all(card).unwrap();
     }
 
@@ -568,9 +686,9 @@ mod tests {
             .audio
             .insert(episode.url.clone(), vec![7; MIN_AUDIO_BYTES as usize]);
         fetch.asked.borrow_mut().clear();
-        assert!(download(&card, "Garden", GARDEN, &episode, &fetch, |_| {}).is_err());
+        assert!(download(&card, "Garden", GARDEN, &episode, &fetch, &AtomicBool::new(false), |_| {}).is_err());
         assert_eq!(*fetch.asked.borrow(), ["https://media.example.org/g1.mp3"]);
-        download(&card, "Garden", plain, &episode, &fetch, |_| {}).unwrap();
+        download(&card, "Garden", plain, &episode, &fetch, &AtomicBool::new(false), |_| {}).unwrap();
         assert!(card
             .join(FOLDER)
             .join("Garden")
