@@ -62,6 +62,7 @@ const MIN_AUDIO_BYTES: u64 = 16 * 1024;
 /// size before reading/parsing them on the Y2's memory-constrained target.
 const MAX_FEED_LIST_BYTES: u64 = 256 * 1024;
 const MAX_OPML_BYTES: u64 = 1024 * 1024;
+const MAX_OPML_FILES: usize = 100;
 const MAX_SHOW_INDEX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_FEEDS: usize = 200;
 
@@ -102,8 +103,12 @@ pub fn feeds(card: &Path) -> Vec<String> {
         .map(|entry| entry.path())
         .collect();
     lists.sort();
+    lists.truncate(MAX_OPML_FILES);
 
     for list in lists {
+        if out.len() >= MAX_FEEDS {
+            return out;
+        }
         let Some(bytes) = read_regular_file_limited(&list, MAX_OPML_BYTES) else {
             continue;
         };
@@ -700,6 +705,16 @@ mod tests {
         let external = card.join("external.txt");
         fs::write(&external, "https://feeds.example.org/outside.xml").unwrap();
         symlink(&external, dir.join(FEEDS_FILE)).unwrap();
+        assert!(feeds(&card).is_empty());
+        fs::remove_file(dir.join(FEEDS_FILE)).unwrap();
+
+        let external_opml = card.join("external.opml");
+        fs::write(
+            &external_opml,
+            format!("<opml><body><outline xmlUrl=\"{GARDEN}\"/></body></opml>"),
+        )
+        .unwrap();
+        symlink(&external_opml, dir.join("linked.opml")).unwrap();
         assert!(feeds(&card).is_empty());
 
         let external_show = card.join("external-show");
