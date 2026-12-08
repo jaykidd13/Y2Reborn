@@ -326,24 +326,31 @@ impl Worker {
                 while let Ok(job) = download_jobs.recv() {
                     let id = job.episode.id.clone();
                     let cancelled = Arc::clone(&job.cancelled);
-                    let result = if cancelled.load(std::sync::atomic::Ordering::Acquire) {
+                    let mut result = if cancelled.load(std::sync::atomic::Ordering::Acquire) {
                         Err("Download cancelled".into())
                     } else {
                         download(
-                        &job.card,
-                        &job.folder,
-                        &job.feed,
-                        &job.episode,
-                        &Curl,
-                        &cancelled,
-                        |part| {
-                            let _ = reply.send(Reply::Started {
-                                id: id.clone(),
-                                part: part.to_owned(),
-                            });
-                        },
-                    )
+                            &job.card,
+                            &job.folder,
+                            &job.feed,
+                            &job.episode,
+                            &Curl,
+                            &cancelled,
+                            |part| {
+                                let _ = reply.send(Reply::Started {
+                                    id: id.clone(),
+                                    part: part.to_owned(),
+                                });
+                            },
+                        )
                     };
+                    // Close the tiny check/rename race: if cancellation
+                    // arrived while the final rename was in flight, remove
+                    // the just-published file before reporting completion.
+                    if cancelled.load(std::sync::atomic::Ordering::Acquire) {
+                        delete(&job.card, &job.folder, &job.episode);
+                        result = Err("Download cancelled".into());
+                    }
                     if let Ok(mut control) = worker_control.lock() {
                         if control.tokens.get(&id).is_some_and(|token| Arc::ptr_eq(token, &cancelled)) {
                             control.tokens.remove(&id);
