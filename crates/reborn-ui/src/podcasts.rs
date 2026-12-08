@@ -8,7 +8,7 @@
 //! `views_podcasts`.
 use crate::{
     pages::{Hero, Page},
-    Item, RowKind, Ui,
+    Item, RowKind, Ui, WifiStatus,
 };
 use reborn_core::{
     podcast_text,
@@ -136,7 +136,7 @@ fn joined(parts: &[&str]) -> String {
 }
 
 fn online(ui: &Ui) -> bool {
-    ui.online()
+    matches!(ui.wifi.status, WifiStatus::Connected(_))
 }
 
 /// The page of a podcast screen.
