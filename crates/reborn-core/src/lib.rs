@@ -760,6 +760,8 @@ pub enum ConfirmAction {
     ForgetAllBluetooth,
     ClearCache,
     DeletePlaylist,
+    /// Delete one downloaded podcast episode after explicit confirmation.
+    DeleteEpisode,
     /// Take every song out of a playlist (Y2Linux #103).
     ClearPlaylist,
     Platform(PlatformTask),
