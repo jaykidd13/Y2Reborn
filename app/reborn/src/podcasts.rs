@@ -221,7 +221,7 @@ fn show_directory(card: &Path, name: &str, create: bool) -> Result<PathBuf, Stri
     }
 }
 
-fn existing_show_directory(card: &Path, name: &str) -> Option<PathBuf> {
+pub(crate) fn existing_show_directory(card: &Path, name: &str) -> Option<PathBuf> {
     if !valid_show_folder(name) {
         return None;
     }
