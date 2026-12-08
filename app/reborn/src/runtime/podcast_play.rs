@@ -216,7 +216,9 @@ impl Runtime {
         let v = &self.ui.podcasts;
         let (show, e) = v.find(id).ok_or("That episode is no longer on the card")?;
         let file = e.file_name();
-        let path = card.join(FOLDER).join(&show.folder).join(&file);
+        let show_dir = podcasts::existing_show_directory(&card, &show.folder)
+            .ok_or("That podcast show folder is unavailable")?;
+        let path = show_dir.join(&file);
         let metadata = fs::symlink_metadata(&path)
             .map_err(|_| "That episode is missing from the card")?;
         if !metadata.is_file() || metadata.file_type().is_symlink() {
