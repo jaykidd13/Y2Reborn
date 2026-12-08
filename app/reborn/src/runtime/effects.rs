@@ -123,6 +123,13 @@ impl Runtime {
                 | Effect::PlayBook(_, _)
         ) {
             self.abandon_podcast_session_for_music();
+        } else if matches!(&e,
+            Effect::PlayNext(_)
+                | Effect::PlayNextCollection(_)
+                | Effect::AddToQueue(_)
+                | Effect::AddToQueueCollection(_)
+        ) {
+            self.restore_music_for_queue_action()?;
         }
         if self.sleep_prepared && !matches!(e, Effect::None) {
             return Err("sleep_operation_in_progress".into());
