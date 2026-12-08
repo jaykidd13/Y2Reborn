@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "name": "Arctic Signal",
+  "author": "Y2 Customization Shop",
+  "version": "1.0.0",
+  "description": "Cool midnight blue with crisp cyan highlights.",
+  "palette": {
+    "bg": "#07131D",
+    "text": "#EFFAFF",
+    "muted": "#B9D4E3",
+    "dim": "#8FAEBF",
+    "accent": "#55C8FF",
+    "sheet": "#102638",
+    "track": "#24485F"
+  }
+}
