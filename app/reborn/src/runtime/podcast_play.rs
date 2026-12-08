@@ -77,6 +77,23 @@ fn episode_track_id(id: &str) -> i64 {
 }
 
 impl Runtime {
+    /// Current podcast tempo, if the active track is a downloaded episode.
+    pub(crate) fn podcast_speed(&self) -> Option<f32> {
+        self.current_episode().map(|_| self.ui.podcasts.state.speed())
+    }
+
+    /// Change the podcast-only tempo and reload the current episode from its current source position.
+    pub(crate) fn set_podcast_speed(&mut self, percent: u16) -> Result<(), String> {
+        self.ui.podcasts.state.set_speed_percent(percent);
+        self.ui.podcasts.dirty = true;
+        if self.current_episode().is_some()
+            && matches!(self.model.playback, PlaybackState::Playing | PlaybackState::Buffering)
+        {
+            self.load()?;
+        }
+        Ok(())
+    }
+
     /// Refreshing or downloading keeps Wi-Fi up and the player awake.
     pub(crate) fn podcast_busy(&self) -> bool {
         self.ui.podcasts.refreshing || self.podcasts.download.is_some()
