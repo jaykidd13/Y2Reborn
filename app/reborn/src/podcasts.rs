@@ -6,7 +6,7 @@ use reborn_core::podcasts::{
     self, feed_urls, folder_name, Episode, Show, FEEDS_FILE, FOLDER, INDEX_FILE, MARKER,
 };
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     io::Read,
     path::{Path, PathBuf},
@@ -276,12 +276,12 @@ struct DownloadJob {
     folder: String,
     feed: String,
     episode: Episode,
+    cancelled: Arc<AtomicBool>,
 }
 
 #[derive(Default)]
 struct DownloadControl {
-    active: Option<(String, Arc<AtomicBool>)>,
-    cancelled: HashSet<String>,
+    tokens: HashMap<String, Arc<AtomicBool>>,
 }
 
 pub struct Worker {
@@ -325,16 +325,11 @@ impl Worker {
                 reborn_platform::lower_thread_priority();
                 while let Ok(job) = download_jobs.recv() {
                     let id = job.episode.id.clone();
-                    let cancelled = Arc::new(AtomicBool::new(false));
-                    {
-                        let Ok(mut control) = worker_control.lock() else { break; };
-                        if control.cancelled.remove(&id) {
-                            let _ = reply.send(Reply::Downloaded { id, result: Err("Download cancelled".into()) });
-                            continue;
-                        }
-                        control.active = Some((id.clone(), Arc::clone(&cancelled)));
-                    }
-                    let result = download(
+                    let cancelled = Arc::clone(&job.cancelled);
+                    let result = if cancelled.load(std::sync::atomic::Ordering::Acquire) {
+                        Err("Download cancelled".into())
+                    } else {
+                        download(
                         &job.card,
                         &job.folder,
                         &job.feed,
@@ -347,10 +342,11 @@ impl Worker {
                                 part: part.to_owned(),
                             });
                         },
-                    );
+                    )
+                    };
                     if let Ok(mut control) = worker_control.lock() {
-                        if control.active.as_ref().is_some_and(|(active, _)| active == &id) {
-                            control.active = None;
+                        if control.tokens.get(&id).is_some_and(|token| Arc::ptr_eq(token, &cancelled)) {
+                            control.tokens.remove(&id);
                         }
                     }
                     if reply.send(Reply::Downloaded { id, result }).is_err() {
@@ -375,26 +371,30 @@ impl Worker {
     }
 
     pub fn cancel_download(&self, id: &str) {
-        if let Ok(mut control) = self.download_control.lock() {
-            if let Some((active_id, flag)) = &control.active {
-                if active_id == id {
-                    flag.store(true, std::sync::atomic::Ordering::Release);
-                    return;
-                }
+        if let Ok(control) = self.download_control.lock() {
+            if let Some(flag) = control.tokens.get(id) {
+                flag.store(true, std::sync::atomic::Ordering::Release);
             }
-            control.cancelled.insert(id.to_owned());
         }
     }
 
     pub fn download(&self, card: PathBuf, show: &Show, episode: Episode) -> bool {
-        self.downloads
-            .send(DownloadJob {
-                card,
-                folder: show.folder.clone(),
-                feed: show.feed.clone(),
-                episode,
-            })
-            .is_ok()
+        let id = episode.id.clone();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let job = DownloadJob {
+            card,
+            folder: show.folder.clone(),
+            feed: show.feed.clone(),
+            episode,
+            cancelled: Arc::clone(&cancelled),
+        };
+        let Ok(mut control) = self.download_control.lock() else { return false; };
+        control.tokens.insert(id.clone(), cancelled);
+        if self.downloads.send(job).is_err() {
+            control.tokens.remove(&id);
+            return false;
+        }
+        true
     }
 }
 
