@@ -225,6 +225,12 @@ pub struct PodcastState {
     /// Podcast-only playback rate in percent. Independent of music and audiobooks.
     #[serde(default = "default_speed_percent")]
     pub speed_percent: u16,
+    /// Currently selected podcast episode, separate from the music queue.
+    #[serde(default)]
+    pub current_episode: Option<String>,
+    /// Upcoming podcast episode IDs, in playback order (current episode excluded).
+    #[serde(default)]
+    pub queue: Vec<String>,
 }
 
 const fn default_speed_percent() -> u16 { 150 }
@@ -237,6 +243,8 @@ impl Default for PodcastState {
             seen: BTreeSet::new(),
             checked: None,
             speed_percent: default_speed_percent(),
+            current_episode: None,
+            queue: Vec::new(),
         }
     }
 }
@@ -257,6 +265,40 @@ impl PodcastState {
         }
         self.speed_percent = stepped;
         true
+    }
+
+    /// Begin an episode without modifying the music queue. It is removed from the upcoming list.
+    pub fn start_episode(&mut self, id: &str) {
+        self.queue.retain(|queued| queued != id);
+        self.current_episode = Some(id.to_owned());
+    }
+
+    /// Add an upcoming episode once. When next=true it is placed at the front.
+    pub fn enqueue(&mut self, id: &str, next: bool) -> bool {
+        if self.current_episode.as_deref() == Some(id) || self.queue.iter().any(|queued| queued == id) {
+            return false;
+        }
+        if next {
+            self.queue.insert(0, id.to_owned());
+        } else {
+            self.queue.push(id.to_owned());
+        }
+        true
+    }
+
+    /// Advance to the next queued episode, returning its ID.
+    pub fn advance_queue(&mut self) -> Option<String> {
+        let next = if self.queue.is_empty() { None } else { Some(self.queue.remove(0)) };
+        self.current_episode = next.clone();
+        next
+    }
+
+    /// Remove an episode from the podcast queue/current slot without touching music.
+    pub fn remove_from_queue(&mut self, id: &str) {
+        self.queue.retain(|queued| queued != id);
+        if self.current_episode.as_deref() == Some(id) {
+            self.current_episode = None;
+        }
     }
 
     pub fn listening(&self, id: &str) -> Listening {
@@ -310,6 +352,7 @@ impl PodcastState {
     pub fn forget(&mut self, id: &str) {
         self.wanted.retain(|w| w != id);
         self.listening.remove(id);
+        self.remove_from_queue(id);
     }
 
     /// After the feeds were read at `now`: each show's newest episodes
@@ -337,6 +380,10 @@ impl PodcastState {
         self.seen.retain(|id| listed.contains(id.as_str()));
         self.listening.retain(|id, _| listed.contains(id.as_str()));
         self.wanted.retain(|id| listed.contains(id.as_str()));
+        self.queue.retain(|id| listed.contains(id.as_str()));
+        if self.current_episode.as_deref().is_some_and(|id| !listed.contains(id)) {
+            self.current_episode = None;
+        }
         self.checked = Some(now);
     }
 
@@ -423,6 +470,28 @@ mod tests {
         assert_eq!(migrated.speed_percent, 150);
         let encoded = serde_json::to_vec(&migrated).unwrap();
         assert_eq!(serde_json::from_slice::<PodcastState>(&encoded).unwrap(), migrated);
+    }
+
+    #[test]
+    fn podcast_queue_is_independent_deduplicated_and_backward_compatible() {
+        let mut state = PodcastState::default();
+        assert!(state.enqueue("episode-a", false));
+        assert!(!state.enqueue("episode-a", true));
+        assert!(state.enqueue("episode-b", true));
+        state.start_episode("episode-a");
+        assert_eq!(state.current_episode.as_deref(), Some("episode-a"));
+        assert_eq!(state.queue, ["episode-b"]);
+        assert_eq!(state.advance_queue().as_deref(), Some("episode-b"));
+        assert_eq!(state.current_episode.as_deref(), Some("episode-b"));
+        assert!(state.queue.is_empty());
+        state.enqueue("episode-c", false);
+        state.remove_from_queue("episode-b");
+        assert_eq!(state.current_episode, None);
+        assert_eq!(state.queue, ["episode-c"]);
+        let old = r#"{"listening":{},"wanted":[],"seen":[],"checked":null}"#;
+        let migrated: PodcastState = serde_json::from_str(old).unwrap();
+        assert!(migrated.queue.is_empty());
+        assert!(migrated.current_episode.is_none());
     }
 
     #[test]
