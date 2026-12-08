@@ -82,7 +82,7 @@ fn native_screen(
         Screen::NowPlaying if m.current().is_some() => {
             views_playing::now_playing(c, ui, m, tracks, has_art, interactive)
         }
-        Screen::Podcasts | Screen::PodcastShow | Screen::PodcastEpisode => crate::views_podcasts::draw(c, ui, m, interactive),
+        Screen::Podcasts | Screen::PodcastSubscriptions | Screen::PodcastRecent | Screen::PodcastDownloads | Screen::PodcastHistory | Screen::PodcastQueue | Screen::PodcastShow | Screen::PodcastEpisode => crate::views_podcasts::draw(c, ui, m, interactive),
         Screen::Home => views_library::home(c, ui, m, tracks, has_art, interactive),
         Screen::Music => views_library::music(c, ui, m, tracks, interactive),
         Screen::Albums
@@ -145,7 +145,7 @@ fn layout_keys(m: &AppModel, page: Option<&Page>, empty: bool) -> &'static [&'st
         };
     }
     match m.screen {
-        Screen::Lyrics | Screen::WhatsNew | Screen::Podcasts | Screen::PodcastShow | Screen::PodcastEpisode => &[],
+        Screen::Lyrics | Screen::WhatsNew | Screen::Podcasts | Screen::PodcastSubscriptions | Screen::PodcastRecent | Screen::PodcastDownloads | Screen::PodcastHistory | Screen::PodcastQueue | Screen::PodcastShow | Screen::PodcastEpisode => &[],
         Screen::NowPlaying if m.current().is_some() => &["now_playing"],
         Screen::Home => &["home", "list"],
         // Customize > Cover Flow: albums and audiobooks alike (8.36).
