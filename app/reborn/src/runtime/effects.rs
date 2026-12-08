@@ -330,6 +330,7 @@ impl Runtime {
             Effect::PodcastRefresh => self.podcast_refresh(),
             Effect::PodcastDownload => self.podcast_next_download(),
             Effect::PlayEpisode(id) => self.play_episode(&id)?,
+            Effect::SetPodcastSpeed(percent) => self.set_podcast_speed(percent)?,
             Effect::DeleteEpisode(id) => self.delete_episode(&id),
             Effect::SetSleepTimer(choice) => self.set_sleep_timer(choice),
             Effect::SetBookSpeed(percent) => self.on_set_book_speed(percent)?,
