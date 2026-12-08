@@ -222,6 +222,11 @@ impl Runtime {
         let Some(saved) = self.podcasts.music.take() else {
             self.model.queue.clear();
             self.model.queue_entry_ids.clear();
+            self.model.queue_queued.clear();
+            self.model.queue_order.clear();
+            self.model.queue_source.clear();
+            self.model.queue_origin = None;
+            self.model.book = None;
             self.model.queue_position = 0;
             self.model.position_ms = 0;
             self.model.playback = PlaybackState::Stopped;
