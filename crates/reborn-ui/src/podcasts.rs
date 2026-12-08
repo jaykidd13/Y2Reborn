@@ -453,6 +453,18 @@ mod tests {
         view.state.listened("ep-1", 30_000, 600_000);
         let blocks = episode_page(&view, "ep-1");
         match &blocks[1] { Block::Actions(rows) => assert_eq!(rows[0].label, "Resume"), _ => panic!("actions block expected") }
+        match &blocks[3] {
+            Block::Actions(rows) => assert_eq!(rows.iter().map(|r| r.label.as_str()).collect::<Vec<_>>(), ["Slower", "1.50×", "Faster"]),
+            _ => panic!("podcast speed controls expected"),
+        }
         assert_eq!(view.heard(&view.shows[0].episodes[0]), 0.05);
+        let ui = Ui { podcasts: view, ..Default::default() };
+        let home = AppModel { screen: Screen::Podcasts, ..Default::default() };
+        assert_eq!(page(&ui, &home).rows.iter().map(|r| r.key.as_str()).collect::<Vec<_>>(),
+            ["pod_recent", "pod_subscriptions", "pod_downloads", "pod_history", "pod_queue", "pod_refresh"]);
+        let mut queued = ui;
+        queued.podcasts.state.enqueue("ep-1", false);
+        let queue = AppModel { screen: Screen::PodcastQueue, ..Default::default() };
+        assert_eq!(page(&queued, &queue).rows[0].key, "pod_ep:ep-1");
     }
 }
