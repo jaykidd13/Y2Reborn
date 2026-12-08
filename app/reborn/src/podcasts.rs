@@ -278,9 +278,16 @@ struct DownloadJob {
     episode: Episode,
 }
 
+#[derive(Default)]
+struct DownloadControl {
+    active: Option<(String, Arc<AtomicBool>)>,
+    cancelled: HashSet<String>,
+}
+
 pub struct Worker {
     feeds: Sender<FeedJob>,
     downloads: Sender<DownloadJob>,
+    download_control: Arc<Mutex<DownloadControl>>,
     pub replies: Receiver<Reply>,
 }
 
@@ -289,6 +296,8 @@ impl Worker {
         let (reply, replies) = channel();
         let (feeds, feed_jobs) = channel::<FeedJob>();
         let (downloads, download_jobs) = channel::<DownloadJob>();
+        let download_control = Arc::new(Mutex::new(DownloadControl::default()));
+        let worker_control = Arc::clone(&download_control);
         let tx = reply.clone();
         std::thread::Builder::new()
             .name("podcast-feeds".into())
@@ -316,12 +325,22 @@ impl Worker {
                 reborn_platform::lower_thread_priority();
                 while let Ok(job) = download_jobs.recv() {
                     let id = job.episode.id.clone();
+                    let cancelled = Arc::new(AtomicBool::new(false));
+                    {
+                        let Ok(mut control) = worker_control.lock() else { break; };
+                        if control.cancelled.remove(&id) {
+                            let _ = reply.send(Reply::Downloaded { id, result: Err("Download cancelled".into()) });
+                            continue;
+                        }
+                        control.active = Some((id.clone(), Arc::clone(&cancelled)));
+                    }
                     let result = download(
                         &job.card,
                         &job.folder,
                         &job.feed,
                         &job.episode,
                         &Curl,
+                        &cancelled,
                         |part| {
                             let _ = reply.send(Reply::Started {
                                 id: id.clone(),
@@ -329,6 +348,11 @@ impl Worker {
                             });
                         },
                     );
+                    if let Ok(mut control) = worker_control.lock() {
+                        if control.active.as_ref().is_some_and(|(active, _)| active == &id) {
+                            control.active = None;
+                        }
+                    }
                     if reply.send(Reply::Downloaded { id, result }).is_err() {
                         break;
                     }
@@ -337,6 +361,7 @@ impl Worker {
         Ok(Self {
             feeds,
             downloads,
+            download_control,
             replies,
         })
     }
@@ -347,6 +372,18 @@ impl Worker {
 
     pub fn refresh(&self, card: PathBuf) -> bool {
         self.feeds.send(FeedJob::Refresh(card)).is_ok()
+    }
+
+    pub fn cancel_download(&self, id: &str) {
+        if let Ok(mut control) = self.download_control.lock() {
+            if let Some((active_id, flag)) = &control.active {
+                if active_id == id {
+                    flag.store(true, std::sync::atomic::Ordering::Release);
+                    return;
+                }
+            }
+            control.cancelled.insert(id.to_owned());
+        }
     }
 
     pub fn download(&self, card: PathBuf, show: &Show, episode: Episode) -> bool {
