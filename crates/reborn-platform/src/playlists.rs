@@ -573,3 +573,14 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
+
+
+#[cfg(test)]
+mod podcast_folder_tests {
+    #[test]
+    fn podcasts_are_reserved_from_music_and_playlist_discovery() {
+        assert!(super::hidden_or_system("Podcasts"));
+        assert!(super::hidden_or_system("podcasts"));
+        assert!(!super::hidden_or_system("Music"));
+    }
+}
