@@ -91,9 +91,11 @@ mod tests {
     #[test]
     fn rejects_input_over_the_compressed_file_limit() {
         let bytes = vec![0u8; MAX_GIF_FILE_BYTES as usize + 1];
-        assert!(GifAnimation::from_bytes(&bytes)
-            .unwrap_err()
-            .contains("file exceeds"));
+        let error = match GifAnimation::from_bytes(&bytes) {
+            Err(error) => error,
+            Ok(_) => panic!("oversized GIF input was accepted"),
+        };
+        assert!(error.contains("file exceeds"));
     }
 
     #[test]
@@ -129,8 +131,10 @@ mod tests {
         )
         .expect("encode oversized test GIF");
 
-        assert!(GifAnimation::from_bytes(&bytes)
-            .unwrap_err()
-            .contains("max_width"));
+        let error = match GifAnimation::from_bytes(&bytes) {
+            Err(error) => error,
+            Ok(_) => panic!("oversized GIF dimensions were accepted"),
+        };
+        assert!(error.contains("max_width"));
     }
 }
