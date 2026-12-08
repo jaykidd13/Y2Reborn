@@ -326,6 +326,10 @@ impl Runtime {
                 self.checkpoint();
             }
             Effect::PlayBook(key, start) => self.start_book(&key, start)?,
+            Effect::PodcastRefresh => self.podcast_refresh(),
+            Effect::PodcastDownload => self.podcast_next_download(),
+            Effect::PlayEpisode(id) => self.play_episode(&id)?,
+            Effect::DeleteEpisode(id) => self.delete_episode(&id),
             Effect::SetSleepTimer(choice) => self.set_sleep_timer(choice),
             Effect::SetBookSpeed(percent) => self.on_set_book_speed(percent)?,
             Effect::SetAudiobooksOnHome(on) => {
