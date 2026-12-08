@@ -2,6 +2,7 @@
 //! TLS and certificates come from the platform (Y2Linux ships curl and the
 //! CA bundle). Errors are worded for the UI.
 use std::{
+    io::Read,
     path::Path,
     process::{Child, Command, Stdio},
     sync::atomic::{AtomicBool, Ordering},
@@ -46,16 +47,47 @@ fn curl(url: &str, max_bytes: u64, plain_ok: bool) -> Result<Command, String> {
     Ok(command)
 }
 
-/// The feed at `url`.
-pub fn feed(url: &str, plain_ok: bool) -> Result<Vec<u8>, String> {
-    let out = curl(url, MAX_FEED_BYTES, plain_ok)?
-        .args(["--max-time", "60", url])
-        .output()
-        .map_err(|e| format!("curl unavailable: {e}"))?;
-    if !out.status.success() {
-        return Err(failure(out.status.code()));
+/// Reads at most max_bytes plus one byte, so unknown-length/chunked responses
+/// cannot make the feed parser buffer an unbounded body.
+fn read_bounded(reader: impl Read, max_bytes: u64) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    reader
+        .take(max_bytes.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("Couldn't read podcast feed: {e}"))?;
+    if bytes.len() as u64 > max_bytes {
+        return Err("Feed too large".into());
     }
-    Ok(out.stdout)
+    Ok(bytes)
+}
+
+/// The feed at `url`. The reader-side limit is authoritative even when the
+/// server omits Content-Length or the platform curl predates 8.4.0.
+pub fn feed(url: &str, plain_ok: bool) -> Result<Vec<u8>, String> {
+    let mut child = curl(url, MAX_FEED_BYTES, plain_ok)?
+        .args(["--max-time", "60", url])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("curl unavailable: {e}"))?;
+    let Some(stdout) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("Couldn't read podcast feed".into());
+    };
+    let bytes = match read_bounded(stdout, MAX_FEED_BYTES) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+    };
+    let status = child.wait().map_err(|e| format!("Couldn't wait for curl: {e}"))?;
+    if !status.success() {
+        return Err(failure(status.code()));
+    }
+    Ok(bytes)
 }
 
 /// Downloads `url` into `dest` (replacing it). A transfer that stalls for a
@@ -125,6 +157,12 @@ fn failure(code: Option<i32>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn feed_reader_enforces_the_limit_without_content_length() {
+        assert_eq!(read_bounded(&b"1234"[..], 4).unwrap(), b"1234");
+        assert_eq!(read_bounded(&b"12345"[..], 4), Err("Feed too large".into()));
+    }
 
     #[test]
     fn cancelled_download_never_spawns_curl() {
