@@ -817,4 +817,37 @@ mod tests {
         fs::remove_dir_all(card).unwrap();
     }
 
+    #[test]
+    fn show_folder_names_cannot_escape_the_podcasts_directory() {
+        let card = card("unsafe-show-path");
+        let base = folder(&card).unwrap();
+        for name in ["../outside", "nested/show", ""] {
+            assert!(show_directory(&base, name, true).is_err());
+        }
+        assert!(!card.join("outside").exists());
+        fs::remove_dir_all(card).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refresh_does_not_write_through_a_show_folder_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let card = card("refresh-show-symlink");
+        let dir = card.join(FOLDER);
+        let outside = card.join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        symlink(&outside, dir.join("Garden")).unwrap();
+        fs::write(dir.join(FEEDS_FILE), GARDEN).unwrap();
+
+        let mut fetch = Fixture::default();
+        fetch.feeds.insert(
+            GARDEN.into(),
+            rss("Garden", &[("episode-1", "01 Oct 2025 00:00:00 GMT")]),
+        );
+        assert!(refresh(&card, &fetch).is_err());
+        assert!(!outside.join(INDEX_FILE).exists());
+        fs::remove_dir_all(card).unwrap();
+    }
+
 }
