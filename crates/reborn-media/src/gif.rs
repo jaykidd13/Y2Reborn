@@ -122,7 +122,7 @@ mod tests {
         let frame = animation.frames().next().expect("one frame").expect("decode frame");
         assert_eq!(frame.canvas.width, 1);
         assert_eq!(frame.canvas.height, 1);
-        assert_eq!(frame.canvas.pixels.as_slice(), &rgba);
+        assert_eq!(frame.canvas.pixels.as_slice(), &rgba[..]);
     }
 
     #[test]
