@@ -16,8 +16,19 @@ use std::{
 /// While an episode plays, its position is saved this often.
 const SAVE_EVERY: Duration = Duration::from_secs(20);
 
+#[derive(Clone)]
+struct MusicSession {
+    queue: Vec<Track>,
+    queue_entry_ids: Vec<reborn_core::QueueEntryId>,
+    queue_position: usize,
+    position_ms: u64,
+}
+
 pub(crate) struct Podcasts {
     worker: Option<podcasts::Worker>,
+    /// The music session is held aside while a podcast episode plays; podcast
+    /// playback must never consume or overwrite the listener's music queue.
+    music: Option<MusicSession>,
     /// The listening state was read from the data folder.
     loaded: bool,
     /// The card whose shows are shown.
@@ -39,6 +50,7 @@ impl Podcasts {
             } else {
                 Some(podcasts::Worker::spawn().map_err(|e| e.to_string())?)
             },
+            music: None,
             loaded: false,
             card: None,
             download: None,
@@ -160,10 +172,50 @@ impl Runtime {
             ..Default::default()
         };
         let position = v.state.resume_ms(id);
+        if self.podcasts.music.is_none() {
+            self.podcasts.music = Some(MusicSession {
+                queue: self.model.queue.clone(),
+                queue_entry_ids: self.model.queue_entry_ids.clone(),
+                queue_position: self.model.queue_position,
+                position_ms: self.model.position_ms,
+            });
+        }
+        self.ui.podcasts.state.start_episode(id);
         self.model.replace_queue(vec![track], 0)?;
         self.model.position_ms = position;
         self.podcasts.playing = Some((id.to_owned(), position));
         self.load()
+    }
+
+    /// Restore the untouched music queue after the podcast queue ends.
+    fn restore_music(&mut self) -> Result<(), String> {
+        let Some(saved) = self.podcasts.music.take() else {
+            self.model.queue.clear();
+            self.model.queue_entry_ids.clear();
+            self.model.queue_position = 0;
+            self.model.position_ms = 0;
+            self.model.playback = PlaybackState::Stopped;
+            self.model.invalidate();
+            self.podcasts.playing = None;
+            self.dirty.mark_both();
+            self.checkpoint();
+            return Ok(());
+        };
+        self.model.queue = saved.queue;
+        self.model.queue_entry_ids = saved.queue_entry_ids;
+        self.model.queue_position = saved.queue_position.min(self.model.queue.len().saturating_sub(1));
+        self.model.position_ms = saved.position_ms;
+        self.model.invalidate();
+        self.podcasts.playing = None;
+        self.ui.podcasts.state.current_episode = None;
+        self.dirty.mark_both();
+        self.checkpoint();
+        if self.model.current().is_some() {
+            self.load()
+        } else {
+            self.model.playback = PlaybackState::Stopped;
+            Ok(())
+        }
     }
 
     /// Deletes an episode's audio (stopping it if it plays), or cancels its
@@ -172,14 +224,7 @@ impl Runtime {
         if self.current_episode().as_deref() == Some(id) {
             self.model.invalidate();
             self.playback.stop(self.model.generation);
-            self.model.queue.clear();
-            self.model.queue_entry_ids.clear();
-            self.model.queue_position = 0;
-            self.model.position_ms = 0;
-            self.model.playback = PlaybackState::Stopped;
-            self.podcasts.playing = None;
-            self.dirty.mark_both();
-            self.checkpoint();
+            let _ = self.restore_music();
         }
         // A download in progress finishes in the background; its file is
         // deleted when it arrives, as it is no longer wanted.
@@ -206,11 +251,23 @@ impl Runtime {
     }
 
     /// The current episode played to its end.
-    pub(crate) fn episode_ended(&mut self) {
-        if let Some(id) = self.current_episode() {
+    pub(crate) fn episode_ended(&mut self) -> bool {
+        let Some(id) = self.current_episode() else { return false; };
+        {
             let v = &mut self.ui.podcasts;
             v.dirty |= v.state.mark_played(&id);
         }
+        if let Some(next) = self.ui.podcasts.state.advance_queue() {
+            if let Err(error) = self.play_episode(&next) {
+                self.ui.podcasts.problem = Some(error.clone());
+                self.log.emit(Level::Warn, "podcasts", "queue_advance_failed", &error, None, json!({}));
+                let _ = self.restore_music();
+            }
+        } else if let Err(error) = self.restore_music() {
+            self.ui.podcasts.problem = Some(error.clone());
+            self.log.emit(Level::Warn, "podcasts", "music_restore_failed", &error, None, json!({}));
+        }
+        true
     }
 
     /// Keeps the playing episode's position, and saves listening now and
