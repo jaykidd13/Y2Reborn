@@ -1480,8 +1480,7 @@ impl MainLoop {
                             self.log
                                 .diagnostic(&rt.root.join("diagnostics"), rt.snapshot(), true);
                     }
-                    if ended {
-                        rt.episode_ended();
+                    if ended && !rt.episode_ended() {
                         if let Err(e) = rt.finish_track() {
                             rt.fail("playback", e);
                         }
