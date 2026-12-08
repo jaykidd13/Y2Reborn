@@ -20,9 +20,14 @@ const SAVE_EVERY: Duration = Duration::from_secs(20);
 struct MusicSession {
     queue: Vec<Track>,
     queue_entry_ids: Vec<reborn_core::QueueEntryId>,
+    queue_queued: Vec<reborn_core::QueueEntryId>,
+    queue_order: Vec<reborn_core::QueueEntryId>,
+    queue_source: String,
+    queue_origin: Option<reborn_core::QueueOrigin>,
     queue_position: usize,
     position_ms: u64,
     playback: PlaybackState,
+    book: Option<reborn_core::books::Listening>,
 }
 
 pub(crate) struct Podcasts {
@@ -194,12 +199,18 @@ impl Runtime {
             self.podcasts.music = Some(MusicSession {
                 queue: self.model.queue.clone(),
                 queue_entry_ids: self.model.queue_entry_ids.clone(),
+                queue_queued: self.model.queue_queued.clone(),
+                queue_order: self.model.queue_order.clone(),
+                queue_source: self.model.queue_source.clone(),
+                queue_origin: self.model.queue_origin.clone(),
                 queue_position: self.model.queue_position,
                 position_ms: self.model.position_ms,
                 playback: self.model.playback,
+                book: self.model.book.clone(),
             });
         }
         self.ui.podcasts.state.start_episode(id);
+        self.model.book = None;
         self.model.replace_queue(vec![track], 0)?;
         self.model.position_ms = position;
         self.podcasts.playing = Some((id.to_owned(), position));
@@ -223,8 +234,13 @@ impl Runtime {
         };
         self.model.queue = saved.queue;
         self.model.queue_entry_ids = saved.queue_entry_ids;
+        self.model.queue_queued = saved.queue_queued;
+        self.model.queue_order = saved.queue_order;
+        self.model.queue_source = saved.queue_source;
+        self.model.queue_origin = saved.queue_origin;
         self.model.queue_position = saved.queue_position.min(self.model.queue.len().saturating_sub(1));
         self.model.position_ms = saved.position_ms;
+        self.model.book = saved.book;
         let was_playing = matches!(saved.playback, PlaybackState::Playing | PlaybackState::Buffering);
         let was_stopped = saved.playback == PlaybackState::Stopped;
         self.model.invalidate();
