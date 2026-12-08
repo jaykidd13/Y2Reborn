@@ -68,6 +68,19 @@ const MAX_SHOW_FILES: usize = 256;
 const MAX_SHOWS: usize = 200;
 const MAX_SHOW_INDEX_BYTES: u64 = 1024 * 1024;
 const MAX_FEEDS: usize = 200;
+const MIN_CARD_FREE_AFTER_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024;
+
+fn ensure_download_space(available_bytes: u64) -> Result<(), String> {
+    let required = reborn_platform::podcast_fetch::MAX_EPISODE_BYTES
+        .saturating_add(MIN_CARD_FREE_AFTER_DOWNLOAD_BYTES);
+    if available_bytes < required {
+        return Err(format!(
+            "Not enough free space on the SD card; at least {} MiB is required before a podcast download",
+            required / (1024 * 1024)
+        ));
+    }
+    Ok(())
+}
 
 /// Read only a regular file within its size budget; symlinks are not trusted
 /// as card content and must not redirect reads into internal storage.
@@ -299,6 +312,8 @@ pub fn download(
     fetch: &dyn Fetch,
     started: impl FnOnce(&Path),
 ) -> Result<(), String> {
+    let available = reborn_platform::free_bytes(card)?;
+    ensure_download_space(available)?;
     let base = folder(card)?;
     let dir = show_directory(&base, show_folder, true)?;
     let name = episode.file_name();
@@ -848,6 +863,14 @@ mod tests {
         assert!(refresh(&card, &fetch).is_err());
         assert!(!outside.join(INDEX_FILE).exists());
         fs::remove_dir_all(card).unwrap();
+    }
+
+    #[test]
+    fn podcast_download_requires_space_for_maximum_file_and_reserve() {
+        let required = reborn_platform::podcast_fetch::MAX_EPISODE_BYTES
+            + MIN_CARD_FREE_AFTER_DOWNLOAD_BYTES;
+        assert!(ensure_download_space(required).is_ok());
+        assert!(ensure_download_space(required - 1).is_err());
     }
 
 }
