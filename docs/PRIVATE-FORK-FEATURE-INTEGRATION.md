@@ -76,3 +76,20 @@ Acceptance: fixtures for multi-frame, transparency, disposal, variable delay, lo
 `work/podcast-gif-feature-integration`
 
 First implementation target: podcast core and feed parsing, followed by worker/storage integration, then playback and speed persistence. GIF work follows once the podcast integration is in a testable state.
+
+## Ported podcast-core provenance
+
+First source slice added to this branch (all from `samanz/Y2Reborn`, ref `up/podcasts`, MIT):
+- `crates/reborn-core/src/podcasts.rs` — source blob `61d4509584d4d0aed257e1a86bbfbfd2457827db`; ported unchanged.
+- `crates/reborn-core/src/feed.rs` — source blob `025bc91b206b00f8dd18f3329d7dd0897e1d8738`; ported unchanged.
+- `crates/reborn-core/src/podcast_text.rs` — source blob `4aaca72667b56d26227ed801a7d8ad3b93ff0a68`; ported unchanged.
+- `crates/reborn-core/src/lib.rs` — local integration adds `feed`, `podcasts` and private `podcast_text` module declarations.
+
+The copied pure modules include their upstream unit tests. Their execution is pending CI; the fork currently has no observed workflow run for this pull request. No test pass is claimed.
+
+## DSP finding (verified in source)
+
+- `crates/reborn-media/native/media.c` applies FFmpeg `atempo` when the DSP speed is in 0.5–2.0 and not 1.0; the source comments identify this as speed change without pitch change.
+- `crates/reborn-core/src/books.rs` already defines 50–200 percent bounds and 5-percent increments.
+- `app/reborn/src/books.rs` persists audiobook speed per book in the shelf.
+- Next design step: separate podcast speed state, defaulting to 1.50, while reusing the same DSP configuration and ensuring playback reload/live-update semantics are correct.
