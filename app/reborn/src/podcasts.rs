@@ -356,6 +356,13 @@ pub fn load_state(root: &Path) -> podcasts::PodcastState {
         .unwrap_or_default()
 }
 
+/// Atomically persists podcast listening, downloads and the independent speed setting.
+pub fn save_state(root: &Path, state: &podcasts::PodcastState) -> Result<(), String> {
+    fs::create_dir_all(root.join("state")).map_err(|e| e.to_string())?;
+    let bytes = serde_json::to_vec(state).map_err(|e| e.to_string())?;
+    reborn_core::atomic_write(&state_path(root), &bytes).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -570,6 +577,21 @@ mod tests {
             .join("0123456789abcdef.mp3")
             .is_file());
         fs::remove_dir_all(card).unwrap();
+    }
+
+    #[test]
+    fn podcast_speed_and_listening_state_persist_atomically() {
+        let root = card("speed-state");
+        let mut state = podcasts::PodcastState::default();
+        assert_eq!(state.speed(), 1.5);
+        state.set_speed_percent(175);
+        state.listened("episode-1", 120_000, 600_000);
+        save_state(&root, &state).unwrap();
+        let loaded = load_state(&root);
+        assert_eq!(loaded.speed_percent, 175);
+        assert_eq!(loaded.speed(), 1.75);
+        assert_eq!(loaded.resume_ms("episode-1"), 115_000);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
