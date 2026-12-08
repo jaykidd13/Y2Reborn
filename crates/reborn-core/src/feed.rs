@@ -289,6 +289,8 @@ pub fn parse_rss(feed: &str, xml: &str) -> Result<Show, String> {
         .and_then(|rss| rss.child("channel"))
         .or_else(|| root.child("channel"))
         .or_else(|| root.child("feed"))
+        .or_else(|| root.child("rdf:rdf").and_then(|rdf| rdf.child("channel")))
+        .or_else(|| root.child("rdf").and_then(|rdf| rdf.child("channel")))
         .ok_or("This address is not a podcast feed")?;
     raw.sort_by_key(|r| std::cmp::Reverse(r.episode.published));
     let mut seen = std::collections::HashSet::new();
@@ -317,7 +319,7 @@ pub fn parse_rss(feed: &str, xml: &str) -> Result<Show, String> {
                 .filter(|u| !u.is_empty())
         })
         .unwrap_or("");
-    let author = ["itunes:author", "author", "managingeditor"]
+    let author = ["itunes:author", "author", "managingeditor", "dc:creator"]
         .iter()
         .map(|n| {
             channel.child(n).map(|node| {
@@ -330,7 +332,7 @@ pub fn parse_rss(feed: &str, xml: &str) -> Result<Show, String> {
         })
         .find(|a| !a.is_empty())
         .unwrap_or("");
-    let about = ["description", "itunes:summary", "subtitle", "tagline"]
+    let about = ["description", "itunes:summary", "subtitle", "tagline", "dc:description"]
         .iter()
         .map(|n| channel.text_of(n))
         .find(|a| !a.is_empty())
@@ -352,7 +354,7 @@ pub fn parse_rss(feed: &str, xml: &str) -> Result<Show, String> {
 }
 
 fn item(feed: &str, node: &Node) -> Option<RawEpisode> {
-    let enclosure = node.child("enclosure")?;
+    let enclosure = node.child("enclosure").or_else(|| node.child("media:content"))?;
     let url = enclosure.attr("url").filter(|u| !u.is_empty())?;
     let mime = enclosure.attr("type").unwrap_or("").to_ascii_lowercase();
     if !(mime.is_empty() || mime.starts_with("audio/") || mime.starts_with("video/")) {
@@ -360,6 +362,7 @@ fn item(feed: &str, node: &Node) -> Option<RawEpisode> {
     }
     let guid = Some(node.text_of("guid"))
         .filter(|g| !g.is_empty())
+        .or_else(|| node.attr("rdf:about").filter(|id| !id.is_empty()))
         .unwrap_or(url);
     let title = one_line(node.text_of("title"));
     let description = ["content:encoded", "description", "itunes:summary"]
@@ -376,11 +379,14 @@ fn item(feed: &str, node: &Node) -> Option<RawEpisode> {
             } else {
                 title
             },
-            published: rfc822(node.text_of("pubdate")).unwrap_or(0),
+            published: rfc822(node.text_of("pubdate"))
+                .or_else(|| rfc822(node.text_of("dc:date")))
+                .unwrap_or(0),
             duration_s: duration(node.text_of("itunes:duration")),
             url: url.to_owned(),
             length: enclosure
                 .attr("length")
+                .or_else(|| enclosure.attr("filesize"))
                 .and_then(|l| l.parse().ok())
                 .unwrap_or(0),
             mime,
@@ -700,6 +706,37 @@ mod tests {
         assert_eq!(show.episodes[0].mime, "audio/mpeg");
         assert_eq!(show.episodes[0].description, "Second description.");
         assert_eq!(show.episodes[1].url, "https://cdn.example.org/1.m4a");
+    }
+
+    #[test]
+    fn rss_10_rdf_feeds_give_their_audio_episodes_and_metadata() {
+        let xml = r#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+          xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/"
+          xmlns:media="http://search.yahoo.com/mrss/">
+          <channel rdf:about="https://example.org/feed">
+            <title>RDF Podcast</title>
+            <description>RSS 1.0 description</description>
+            <dc:creator>RDF Author</dc:creator>
+            <image><url>https://example.org/rdf.jpg</url></image>
+          </channel>
+          <item rdf:about="https://example.org/episodes/1">
+            <title>RDF Episode</title>
+            <dc:date>2025-10-08T08:00:00Z</dc:date>
+            <media:content url="https://cdn.example.org/rdf.mp3" type="audio/mpeg" fileSize="9876"/>
+            <description>RDF episode notes</description>
+          </item>
+        </rdf:RDF>"#;
+        let show = parse_rss(FEED, xml).unwrap();
+        assert_eq!(show.title, "RDF Podcast");
+        assert_eq!(show.author, "RDF Author");
+        assert_eq!(show.description, "RSS 1.0 description");
+        assert_eq!(show.image, "https://example.org/rdf.jpg");
+        assert_eq!(show.episodes.len(), 1);
+        assert_eq!(show.episodes[0].title, "RDF Episode");
+        assert_eq!(show.episodes[0].published, 1_759_910_400);
+        assert_eq!(show.episodes[0].id, episode_id(FEED, "https://example.org/episodes/1"));
+        assert_eq!(show.episodes[0].length, 9_876);
+        assert_eq!(show.episodes[0].url, "https://cdn.example.org/rdf.mp3");
     }
 
     #[test]
