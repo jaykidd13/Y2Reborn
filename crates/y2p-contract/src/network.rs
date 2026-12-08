@@ -49,6 +49,49 @@ pub struct Published {
     pub status_query_failures: Option<u64>,
 }
 
+
+/// Minimal URL validation before a future restricted browser is allowed to
+/// receive an untrusted redirect. This deliberately avoids userinfo, invalid
+/// authorities, backslashes and non-HTTP schemes without adding a dependency.
+fn safe_portal_url(url: &str) -> bool {
+    if url.len() > 2048 || url.chars().any(char::is_control) || url.contains('\\\\') {
+        return false;
+    }
+    let rest = url.strip_prefix("http://").or_else(|| url.strip_prefix("https://"));
+    let Some(rest) = rest else { return false; };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return false;
+    }
+    if let Some(ipv6) = authority.strip_prefix('[') {
+        let Some((address, suffix)) = ipv6.split_once(']') else { return false; };
+        if address.parse::<std::net::Ipv6Addr>().is_err() {
+            return false;
+        }
+        return suffix.is_empty() || suffix.strip_prefix(':').is_some_and(valid_port);
+    }
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (authority, None),
+    };
+    if host.is_empty()
+        || !host.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        })
+    {
+        return false;
+    }
+    port.is_none_or(valid_port)
+}
+
+fn valid_port(port: &str) -> bool {
+    port.parse::<u16>().is_ok_and(|port| port != 0)
+}
+
 impl Published {
     /// Whether the record was written this boot.
     pub fn is_this_boot(&self, boot: Option<&str>) -> bool {
@@ -92,10 +135,7 @@ impl Published {
             return None;
         }
         let url = self.portal_url.as_deref()?;
-        if url.len() > 2048
-            || url.chars().any(char::is_control)
-            || !(url.starts_with("http://") || url.starts_with("https://"))
-        {
+        if !safe_portal_url(url) {
             return None;
         }
         Some(url)
