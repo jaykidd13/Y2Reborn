@@ -312,8 +312,6 @@ pub fn download(
     fetch: &dyn Fetch,
     started: impl FnOnce(&Path),
 ) -> Result<(), String> {
-    let available = reborn_platform::free_bytes(card)?;
-    ensure_download_space(available)?;
     let base = folder(card)?;
     let dir = show_directory(&base, show_folder, true)?;
     let name = episode.file_name();
@@ -321,6 +319,8 @@ pub fn download(
     if dest.is_file() {
         return Ok(());
     }
+    let available = reborn_platform::free_bytes(card)?;
+    ensure_download_space(available)?;
     let part = dir.join(format!("{name}.part"));
     let _ = fs::remove_file(&part);
     started(&part);
