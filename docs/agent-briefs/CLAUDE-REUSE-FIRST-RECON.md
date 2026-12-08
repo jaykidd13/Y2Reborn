@@ -44,6 +44,8 @@ Find the best existing implementation to adapt for Y2Linux. Inspect:
 - AOSP CaptivePortalLogin as a behavioral reference only unless an Android runtime is actually present.
 - Lightweight Linux captive-portal projects and embedded browser/webview options.
 
+**Verified starting evidence from Y2Linux source (Claude must re-check the current branch):** the Y2Linux network contract says `wpa_supplicant` owns saved-network association/reconnect and the platform owns a single `udhcpc` DHCP lifecycle. Its “Online” determination includes a successful DNS query to `pool.ntp.org`, but the same document explicitly says that this is only a resolver check and is **not proof of unrestricted Internet access or absence of a captive portal**. Relevant source: `SchulzCode/Y2Linux/docs/architecture/platform-network-time-v1.md`, observed at commit `9e9dc290b574b3184aee691956fcb998f0f2d1be`. This is a concrete gap to investigate, not proof that no other detection exists.
+
 Desired owner experience:
 1. User connects to a Wi-Fi network.
 2. If internet access is blocked by a captive portal, show a clear “Sign in to Wi-Fi” action or automatically open a small dedicated login surface.
