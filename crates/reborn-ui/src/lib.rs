@@ -849,7 +849,7 @@ fn confirm_label(action: ConfirmAction) -> &'static str {
         ConfirmAction::ForgetAllBluetooth => "Remove All",
         ConfirmAction::ResetSettings => "Reset",
         ConfirmAction::ClearCache => "Clear",
-        ConfirmAction::DeletePlaylist => "Delete",
+        ConfirmAction::DeletePlaylist | ConfirmAction::DeleteEpisode => "Delete",
         ConfirmAction::ClearPlaylist => "Clear",
         ConfirmAction::PowerOff => "Power Off",
         ConfirmAction::Reboot => "Restart",
@@ -868,6 +868,10 @@ fn confirm_label(action: ConfirmAction) -> &'static str {
 
 fn confirm_copy(action: ConfirmAction) -> (&'static str, &'static str) {
     match action {
+        ConfirmAction::DeleteEpisode => (
+            "Delete This Episode?",
+            "The downloaded audio is removed from the Podcasts folder. The feed and episode details stay.",
+        ),
         ConfirmAction::DeletePlaylist => (
             "Delete This Playlist?",
             "The playlist file is deleted from the player. Your songs stay.",
