@@ -155,7 +155,7 @@ pub fn download_cancellable(
         }
     };
     let mut total = 0u64;
-    let transfer = loop {
+    loop {
         if cancelled.load(Ordering::Acquire) {
             let _ = child.kill();
             let _ = child.wait();
@@ -186,15 +186,27 @@ pub fn download_cancellable(
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
         }
-    };
-    let _ = transfer;
+    }
     if reader.join().is_err() {
         let _ = child.kill();
         let _ = child.wait();
         let _ = std::fs::remove_file(dest);
         return Err("Podcast download reader stopped unexpectedly".into());
     }
-    let status = child.wait().map_err(|e| format!("Couldn't wait for curl: {e}"))?;
+    if let Err(error) = output.flush() {
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_file(dest);
+        return Err(format!("Couldn't write to the SD card: {error}"));
+    }
+    drop(output);
+    let status = match child.wait() {
+        Ok(status) => status,
+        Err(error) => {
+            let _ = std::fs::remove_file(dest);
+            return Err(format!("Couldn't wait for curl: {error}"));
+        }
+    };
     if !status.success() {
         let _ = std::fs::remove_file(dest);
         return Err(failure(status.code()));
@@ -221,6 +233,7 @@ fn write_bounded_chunk(
     Ok(())
 }
 
+#[cfg(test)]
 fn wait_or_cancel(child: &mut Child, cancelled: &AtomicBool) -> Result<std::process::ExitStatus, String> {
     loop {
         if cancelled.load(Ordering::Acquire) {
