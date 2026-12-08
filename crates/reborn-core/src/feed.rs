@@ -321,7 +321,11 @@ pub fn parse_rss(feed: &str, xml: &str) -> Result<Show, String> {
         .iter()
         .map(|n| {
             channel.child(n).map(|node| {
-                if node.text.trim().is_empty() { node.text_of("name") } else { node.text.trim() }
+                if node.child("name").is_some() {
+                    node.text_of("name")
+                } else {
+                    node.text.trim()
+                }
             }).unwrap_or_else(|| channel.text_of(n))
         })
         .find(|a| !a.is_empty())
