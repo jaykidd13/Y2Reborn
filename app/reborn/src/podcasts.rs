@@ -63,6 +63,8 @@ const MIN_AUDIO_BYTES: u64 = 16 * 1024;
 const MAX_FEED_LIST_BYTES: u64 = 256 * 1024;
 const MAX_OPML_BYTES: u64 = 1024 * 1024;
 const MAX_OPML_FILES: usize = 100;
+const MAX_PODCAST_DIRECTORY_ENTRIES: usize = 1000;
+const MAX_SHOW_FILES: usize = 256;
 const MAX_SHOW_INDEX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_FEEDS: usize = 200;
 
@@ -93,6 +95,7 @@ pub fn feeds(card: &Path) -> Vec<String> {
         .into_iter()
         .flatten()
         .flatten()
+        .take(MAX_PODCAST_DIRECTORY_ENTRIES)
         .filter(|entry| {
             entry.file_type().is_ok_and(|kind| kind.is_file())
                 && entry
@@ -133,7 +136,12 @@ pub fn read_card(card: &Path) -> Card {
     }
     let mut shows: Vec<Show> = vec![];
     let mut on_card = HashSet::new();
-    for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+    for entry in fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .take(MAX_PODCAST_DIRECTORY_ENTRIES)
+    {
         if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             continue;
         }
@@ -151,6 +159,7 @@ pub fn read_card(card: &Path) -> Card {
             .into_iter()
             .flatten()
             .flatten()
+            .take(MAX_SHOW_FILES)
             .filter_map(|file| {
                 file.file_type()
                     .ok()
