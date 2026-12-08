@@ -66,6 +66,10 @@ const MAX_FEEDS: usize = 100;
 const MAX_SHOWS: usize = 100;
 
 fn read_bounded(path: &Path, limit: usize) -> Option<Vec<u8>> {
+    let metadata = fs::symlink_metadata(path).ok()?;
+    if !metadata.is_file() || metadata.file_type().is_symlink() {
+        return None;
+    }
     let mut bytes = Vec::new();
     fs::File::open(path).ok()?.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
     (bytes.len() <= limit).then_some(bytes)
@@ -126,7 +130,12 @@ pub fn read_card(card: &Path) -> Card {
             .flatten()
             .flatten()
             .take(reborn_core::podcasts::MAX_EPISODES * 3)
-            .map(|f| f.file_name().to_string_lossy().into_owned())
+            .filter_map(|file| {
+                file.file_type()
+                    .ok()
+                    .filter(|kind| kind.is_file())
+                    .map(|_| file.file_name().to_string_lossy().into_owned())
+            })
             .collect();
         on_card.extend(
             show.episodes
@@ -287,8 +296,13 @@ pub fn download(
     let dir = show_directory(card, show_folder, true)?;
     let name = episode.file_name();
     let dest = dir.join(&name);
-    if dest.is_file() {
-        return Ok(());
+    match fs::symlink_metadata(&dest) {
+        Ok(metadata) if metadata.is_file() && !metadata.file_type().is_symlink() => {
+            return Ok(());
+        }
+        Ok(_) => return Err("The episode destination isn't a normal file".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("Couldn't inspect the episode destination: {error}")),
     }
     let part = dir.join(format!("{name}.part"));
     let _ = fs::remove_file(&part);
