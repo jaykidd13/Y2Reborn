@@ -118,4 +118,4 @@ References:
 
 ## Current implementation truth
 
-Podcast model/feed/fetch/worker code is present on work/podcast-gif-feature-integration. Podcast speed persistence and atomic state save/load tests have been added. The speed is not yet routed into the runtime playback request; no claim of working podcast playback/UI is made. Tests have not been executed because no CI run has been observed. Existing video playback is verified in source; GIF playback is not implemented yet.
+Podcast model/feed/fetch/worker code is present on work/podcast-gif-feature-integration. Podcast speed, current episode, independent upcoming queue, backward-compatible state loading, and atomic persistence are implemented in the core/app state layer with tests added. OPML export now emits escaped, de-duplicated portable subscription lists. These are data-layer capabilities only: the speed is not yet routed into the runtime playback request; no claim of working podcast playback/UI is made. Tests have not been executed because no CI run has been observed. Existing video playback is verified in source; GIF playback is not implemented yet.
