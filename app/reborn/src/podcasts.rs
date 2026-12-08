@@ -389,6 +389,11 @@ impl Worker {
             cancelled: Arc::clone(&cancelled),
         };
         let Ok(mut control) = self.download_control.lock() else { return false; };
+        // An episode ID is the cancellation key. Never let a second queued
+        // request replace the first job's token and make it uncancellable.
+        if control.tokens.contains_key(&id) {
+            return false;
+        }
         control.tokens.insert(id.clone(), cancelled);
         if self.downloads.send(job).is_err() {
             control.tokens.remove(&id);
