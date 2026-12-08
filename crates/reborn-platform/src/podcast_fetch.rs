@@ -3,7 +3,10 @@
 //! CA bundle). Errors are worded for the UI.
 use std::{
     path::Path,
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::Duration,
 };
 
 /// Feeds larger than this are refused (long-running shows reach a few MB).
@@ -58,18 +61,52 @@ pub fn feed(url: &str, plain_ok: bool) -> Result<Vec<u8>, String> {
 /// Downloads `url` into `dest` (replacing it). A transfer that stalls for a
 /// minute is given up.
 pub fn download(url: &str, dest: &Path, plain_ok: bool) -> Result<(), String> {
-    let status = curl(url, MAX_EPISODE_BYTES, plain_ok)?
+    download_cancellable(url, dest, plain_ok, &AtomicBool::new(false))
+}
+
+/// Runs curl as a child so the worker can terminate an in-flight transfer.
+/// The caller owns the cancellation flag and may set it from the UI thread.
+pub fn download_cancellable(
+    url: &str,
+    dest: &Path,
+    plain_ok: bool,
+    cancelled: &AtomicBool,
+) -> Result<(), String> {
+    if cancelled.load(Ordering::Acquire) {
+        return Err("Download cancelled".into());
+    }
+    let mut child = curl(url, MAX_EPISODE_BYTES, plain_ok)?
         .args(["--speed-limit", "1000", "--speed-time", "60", "--output"])
         .arg(dest)
         .arg(url)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status()
+        .spawn()
         .map_err(|e| format!("curl unavailable: {e}"))?;
+    let status = wait_or_cancel(&mut child, cancelled)?;
     if !status.success() {
         return Err(failure(status.code()));
     }
     Ok(())
+}
+
+fn wait_or_cancel(child: &mut Child, cancelled: &AtomicBool) -> Result<std::process::ExitStatus, String> {
+    loop {
+        if cancelled.load(Ordering::Acquire) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Download cancelled".into());
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) => thread::sleep(Duration::from_millis(100)),
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("Couldn't monitor download: {error}"));
+            }
+        }
+    }
 }
 
 fn failure(code: Option<i32>) -> String {
