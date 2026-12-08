@@ -393,6 +393,43 @@ pub fn opml_urls(xml: &str) -> Vec<String> {
     out
 }
 
+/// Escapes text for an XML attribute (including apostrophes for consistency).
+fn escape_attribute(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Writes current subscriptions as portable OPML 2.0.
+/// Invalid/non-web feed addresses are skipped; duplicate URLs are emitted once.
+pub fn opml_export(shows: &[Show]) -> String {
+    let mut out = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<opml version=\"2.0\">\n  <head><title>Reborn Podcasts</title></head>\n  <body>\n",
+    );
+    let mut seen = std::collections::HashSet::new();
+    for show in shows {
+        if !crate::podcasts::is_web_address(&show.feed) || !seen.insert(show.feed.as_str()) {
+            continue;
+        }
+        let title = escape_attribute(&show.title);
+        let feed = escape_attribute(&show.feed);
+        out.push_str(&format!(
+            "    <outline type=\"rss\" text=\"{title}\" title=\"{title}\" xmlUrl=\"{feed}\"/>\n"
+        ));
+    }
+    out.push_str("  </body>\n</opml>\n");
+    out
+}
+
 /// `itunes:duration`: seconds, "MM:SS" or "HH:MM:SS"; 0 when unreadable.
 fn duration(text: &str) -> u64 {
     let mut total: u64 = 0;
@@ -617,6 +654,16 @@ mod tests {
                 "http://example.org/kitchen.rss?a=1&b=2"
             ]
         );
+    }
+
+    #[test]
+    fn opml_export_escapes_attributes_and_round_trips_feed_urls() {
+        let mut first = parse_rss(FEED, &garden()).unwrap();
+        first.title = "Tom & <Basil> \"Special\"".into();
+        let duplicate = first.clone();
+        let xml = opml_export(&[first, duplicate]);
+        assert!(xml.contains("Tom &amp; &lt;Basil&gt; &quot;Special&quot;"));
+        assert_eq!(opml_urls(&xml), [FEED]);
     }
 
     #[test]
