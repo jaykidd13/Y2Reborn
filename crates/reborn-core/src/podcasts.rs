@@ -502,6 +502,19 @@ mod tests {
     }
 
     #[test]
+    fn podcast_queue_has_a_fixed_bound_and_rejects_untrusted_ids() {
+        let mut state = PodcastState::default();
+        assert!(!state.enqueue("", false));
+        assert!(!state.enqueue(&"x".repeat(257), false));
+        for n in 0..MAX_QUEUE {
+            assert!(state.enqueue(&format!("episode-{n}"), false));
+        }
+        assert_eq!(state.queue.len(), MAX_QUEUE);
+        assert!(!state.enqueue("one-too-many", false));
+        assert!(!state.enqueue("episode-0", true));
+    }
+
+    #[test]
     fn feed_lists_skip_comments_blank_lines_and_repeats() {
         let text = "\u{feff}# My shows\n\nhttps://feeds.example.org/a.xml\n  \
                     http://example.org/b.rss   # the kitchen one\n\
