@@ -126,6 +126,36 @@ mod tests {
     }
 
     #[test]
+    fn streams_animation_frames_with_their_delays() {
+        use oxideav_gif::{builder::AnimationBuilder, DisposalMethod, Rgb};
+
+        let file = AnimationBuilder::new(
+            2,
+            2,
+            vec![Rgb::new(255, 0, 0), Rgb::new(0, 255, 0)],
+        )
+        .loop_forever()
+        .add_full_frame(vec![0; 4], 7, DisposalMethod::None)
+        .unwrap()
+        .add_full_frame(vec![1; 4], 13, DisposalMethod::None)
+        .unwrap()
+        .build()
+        .unwrap();
+        let bytes = file.to_bytes().unwrap();
+        let animation = GifAnimation::from_bytes(&bytes).unwrap();
+        let mut frames = animation.frames();
+
+        let first = frames.next().unwrap().unwrap();
+        assert_eq!(first.delay, std::time::Duration::from_millis(70));
+        assert_eq!(first.canvas.pixels.as_slice(), &[255, 0, 0, 255].repeat(4));
+
+        let second = frames.next().unwrap().unwrap();
+        assert_eq!(second.delay, std::time::Duration::from_millis(130));
+        assert_eq!(second.canvas.pixels.as_slice(), &[0, 255, 0, 255].repeat(4));
+        assert!(frames.next().is_none());
+    }
+
+    #[test]
     fn rejects_dimensions_outside_the_y2_display_budget() {
         let width = MAX_GIF_WIDTH + 1;
         let height = 1;
