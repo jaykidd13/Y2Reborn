@@ -8,6 +8,7 @@ use reborn_core::podcasts::{
 use std::{
     collections::HashSet,
     fs,
+    io::Read,
     path::{Path, PathBuf},
     sync::mpsc::{channel, Receiver, Sender},
 };
@@ -57,28 +58,40 @@ pub struct Card {
 
 /// Downloads smaller than this are error pages, not audio.
 const MIN_AUDIO_BYTES: u64 = 16 * 1024;
+/// Bound local metadata and directory enumeration on the low-memory player.
+const MAX_FEED_LIST_BYTES: usize = 256 * 1024;
+const MAX_OPML_BYTES: usize = 1024 * 1024;
+const MAX_SHOW_INDEX_BYTES: usize = 2 * 1024 * 1024;
+const MAX_FEEDS: usize = 100;
+const MAX_SHOWS: usize = 100;
+
+fn read_bounded(path: &Path, limit: usize) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    fs::File::open(path).ok()?.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() <= limit).then_some(bytes)
+}
 
 /// The feed addresses in `Podcasts/feeds.txt` and `Podcasts/*.opml`.
 pub fn feeds(card: &Path) -> Vec<String> {
     let dir = card.join(FOLDER);
-    let mut out = fs::read(dir.join(FEEDS_FILE))
+    let mut out = read_bounded(&dir.join(FEEDS_FILE), MAX_FEED_LIST_BYTES)
         .map(|b| feed_urls(&String::from_utf8_lossy(&b)))
         .unwrap_or_default();
+    out.truncate(MAX_FEEDS);
     let mut lists: Vec<PathBuf> = fs::read_dir(&dir)
         .into_iter()
         .flatten()
         .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("opml"))
-        })
+        .filter(|entry| entry.path().extension().is_some_and(|e| e.eq_ignore_ascii_case("opml")))
+        .take(MAX_FEEDS)
+        .map(|entry| entry.path())
         .collect();
     lists.sort();
     for list in lists {
-        let text = fs::read(&list).unwrap_or_default();
-        for url in reborn_core::feed::opml_urls(&String::from_utf8_lossy(&text)) {
-            if !out.contains(&url) {
+        if out.len() >= MAX_FEEDS { break; }
+        let Some(bytes) = read_bounded(&list, MAX_OPML_BYTES) else { continue; };
+        for url in reborn_core::feed::opml_urls(&String::from_utf8_lossy(&bytes)) {
+            if !out.contains(&url) && out.len() < MAX_FEEDS {
                 out.push(url);
             }
         }
@@ -93,17 +106,21 @@ pub fn read_card(card: &Path) -> Card {
     let mut shows: Vec<Show> = vec![];
     let mut on_card = HashSet::new();
     for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
-        let Ok(bytes) = fs::read(entry.path().join(INDEX_FILE)) else {
+        if shows.len() >= MAX_SHOWS { break; }
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) { continue; }
+        let Some(bytes) = read_bounded(&entry.path().join(INDEX_FILE), MAX_SHOW_INDEX_BYTES) else {
             continue;
         };
         let Ok(mut show) = serde_json::from_slice::<Show>(&bytes) else {
             continue;
         };
+        show.episodes.truncate(reborn_core::podcasts::MAX_EPISODES);
         show.folder = entry.file_name().to_string_lossy().into_owned();
         let files: HashSet<String> = fs::read_dir(entry.path())
             .into_iter()
             .flatten()
             .flatten()
+            .take(reborn_core::podcasts::MAX_EPISODES * 3)
             .map(|f| f.file_name().to_string_lossy().into_owned())
             .collect();
         on_card.extend(
@@ -115,15 +132,10 @@ pub fn read_card(card: &Path) -> Card {
         shows.push(show);
     }
     let order = feeds(card);
-    shows.sort_by_key(|s| {
-        (
-            order
-                .iter()
-                .position(|f| *f == s.feed)
-                .unwrap_or(usize::MAX),
-            s.title.to_lowercase(),
-        )
-    });
+    shows.sort_by_key(|s| (
+        order.iter().position(|f| *f == s.feed).unwrap_or(usize::MAX),
+        s.title.to_lowercase(),
+    ));
     Card { shows, on_card }
 }
 
