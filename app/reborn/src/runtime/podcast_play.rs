@@ -276,6 +276,14 @@ impl Runtime {
         self.ui.podcasts.find(id).map(|_| id.to_owned())
     }
 
+    /// Queue edits are applied to the original music queue, not the temporary podcast track.
+    pub(crate) fn restore_music_for_queue_action(&mut self) -> Result<(), String> {
+        if self.current_episode().is_some() {
+            self.restore_music()?;
+        }
+        Ok(())
+    }
+
     /// A normal music/book selection supersedes the temporary podcast session.
     pub(crate) fn abandon_podcast_session_for_music(&mut self) {
         if self.current_episode().is_some() {
