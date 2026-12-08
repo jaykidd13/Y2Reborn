@@ -95,6 +95,9 @@ pub struct Status {
     /// The saved network whose password failed (the platform's record).
     #[serde(default)]
     pub failed_network_id: Option<u32>,
+    /// Fresh portal URL tied to the current association and IP, when supplied by Y2Linux.
+    #[serde(default)]
+    pub portal_url: Option<String>,
 }
 /// A join is tried before it is saved (Y2Reborn #20: a wrong password was
 /// saved at once, the list said "Saved" and nothing ever said why).
@@ -877,17 +880,22 @@ fn status_with_inventory(paths: &Paths, cached: Option<&Status>) -> Status {
             .and_then(|b| serde_json::from_slice::<Published>(&b).ok());
         let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default();
         let observed = record.and_then(|r| {
-            let state =
-                network_readiness(&r, boot.trim(), crate::native::monotonic_seconds()?, &s)?;
+            let now = crate::native::monotonic_seconds()?;
+            let state = network_readiness(&r, boot.trim(), now, &s)?;
+            let portal = s.association_id.as_deref().and_then(|peer| {
+                r.portal_url_for(now, peer, &s.ip).map(str::to_owned)
+            });
             Some((
                 state,
                 r.failed_network_id.and_then(|v| u32::try_from(v).ok()),
+                portal,
             ))
         });
-        if let Some(((state, reason), failed)) = observed {
+        if let Some(((state, reason), failed, portal)) = observed {
             s.readiness = state;
             s.readiness_reason = reason;
             s.failed_network_id = failed;
+            s.portal_url = portal;
         } else {
             // No usable record: the supplicant's own state decides (an empty
             // readiness). "Unavailable" showed a working, associated player
