@@ -583,9 +583,11 @@ mod tests {
         assert_eq!(e.file_name(), "0123456789abcdef.m4a");
         e.url = "https://x.example.org/stream".into();
         e.mime = "audio/x-m4a".into();
-        assert_eq!(e.file_name(), "abc.m4a");
+        assert_eq!(e.file_name(), "0123456789abcdef.m4a");
         e.mime = String::new();
         assert_eq!(e.file_name(), "0123456789abcdef.mp3");
+        e.id = "../escape".into();
+        assert_eq!(e.file_name(), "invalid-episode.mp3");
     }
 
     #[test]
