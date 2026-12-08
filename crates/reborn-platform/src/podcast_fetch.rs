@@ -127,6 +127,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cancelled_download_never_spawns_curl() {
+        let cancelled = AtomicBool::new(true);
+        let dest = std::env::temp_dir().join("reborn-cancelled-download.part");
+        assert_eq!(
+            download_cancellable("https://media.example.org/episode.mp3", &dest, false, &cancelled),
+            Err("Download cancelled".into())
+        );
+        assert!(!dest.exists());
+    }
+
+    #[test]
     fn only_web_addresses_reach_curl() {
         assert!(feed("--output=/etc/x", true).is_err());
         assert!(download("file:///etc/passwd", Path::new("/tmp/x"), true).is_err());
