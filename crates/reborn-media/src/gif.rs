@@ -84,6 +84,14 @@ impl GifAnimation {
     pub fn frames(&self) -> impl Iterator<Item = oxideav_gif::Result<PlaybackFrame>> + '_ {
         Playback::new(&self.file).frames()
     }
+
+    /// Yield frames according to the GIF's NETSCAPE loop metadata. A
+    /// no-loop animation plays once; a loop count of zero repeats forever.
+    pub fn looping_frames(
+        &self,
+    ) -> impl Iterator<Item = oxideav_gif::Result<PlaybackFrame>> + '_ {
+        Playback::new(&self.file).looping_frames()
+    }
 }
 
 #[cfg(test)]
