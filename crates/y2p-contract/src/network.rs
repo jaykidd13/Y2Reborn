@@ -205,7 +205,7 @@ mod portal_tests {
             "http://login.example:65536/".to_owned(),
             "http://[not-ipv6]/".to_owned(),
             "http://example.com:/".to_owned(),
-            "http://example.com\\t.evil/".to_owned(),
+            "http://example.com\t.evil/".to_owned(),
         ];
         urls.push(format!("http://login.example/{}", "x".repeat(2049)));
 
