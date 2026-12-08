@@ -502,8 +502,17 @@ impl Track {
     }
     /// Shown in the music lists, counts and search: available, not part of
     /// an audiobook and not a film (books and videos have their own places).
+    /// A downloaded podcast episode, kept in the Podcasts folder rather than Songs.
+    pub fn is_podcast(&self) -> bool {
+        self.path
+            .parent()
+            .and_then(|show| show.parent())
+            .and_then(|folder| folder.file_name())
+            .is_some_and(|name| name.to_string_lossy() == podcasts::FOLDER)
+    }
+
     pub fn is_music(&self) -> bool {
-        self.online && !self.book && !self.is_video()
+        self.online && !self.book && !self.is_video() && !self.is_podcast()
     }
     /// A film: a file with moving pictures beside its sound. The scan names
     /// both codecs for one, picture first ("h264/aac"); a song has one codec.
