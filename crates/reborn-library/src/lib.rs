@@ -2345,6 +2345,7 @@ mod tests {
             "System Volume Information"
         )));
         assert!(system_folder(std::ffi::OsStr::new("$RECYCLE.BIN")));
+        assert!(system_folder(std::ffi::OsStr::new("Podcasts")));
         assert!(!system_folder(std::ffi::OsStr::new("Music")));
         // Album folders that only start with dots stay music.
         assert!(!system_folder(std::ffi::OsStr::new(
