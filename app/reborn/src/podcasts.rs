@@ -10,7 +10,7 @@ use std::{
     fs,
     io::Read,
     path::{Path, PathBuf},
-    sync::mpsc::{channel, Receiver, Sender},
+    sync::{atomic::AtomicBool, mpsc::{channel, Receiver, Sender}, Arc, Mutex},
 };
 
 /// How feeds and audio are fetched (curl on the player, fixtures in tests).
@@ -18,7 +18,7 @@ use std::{
 pub trait Fetch {
     fn feed(&self, url: &str, plain_ok: bool) -> Result<Vec<u8>, String>;
     /// Writes the audio at `url` to `dest`.
-    fn download(&self, url: &str, dest: &Path, plain_ok: bool) -> Result<(), String>;
+    fn download(&self, url: &str, dest: &Path, plain_ok: bool, cancelled: &AtomicBool) -> Result<(), String>;
 }
 
 struct Curl;
@@ -28,7 +28,7 @@ impl Fetch for Curl {
         reborn_platform::podcast_fetch::feed(url, plain_ok)
     }
     fn download(&self, url: &str, dest: &Path, plain_ok: bool) -> Result<(), String> {
-        reborn_platform::podcast_fetch::download(url, dest, plain_ok)
+        reborn_platform::podcast_fetch::download_cancellable(url, dest, plain_ok, cancelled)
     }
 }
 
@@ -210,6 +210,7 @@ pub fn download(
     feed: &str,
     episode: &Episode,
     fetch: &dyn Fetch,
+    cancelled: &AtomicBool,
     started: impl FnOnce(&Path),
 ) -> Result<(), String> {
     let dir = folder(card)?.join(show_folder);
@@ -225,9 +226,11 @@ pub fn download(
     let plain_ok = podcasts::is_plain_http(feed);
     let fetched = https_first(&episode.url, plain_ok, |u, plain| {
         let _ = fs::remove_file(&part);
-        fetch.download(u, &part, plain)
+        if cancelled.load(std::sync::atomic::Ordering::Acquire) { return Err("Download cancelled".into()); }
+        fetch.download(u, &part, plain, cancelled)
     })
     .and_then(|()| {
+        if cancelled.load(std::sync::atomic::Ordering::Acquire) { return Err("Download cancelled".into()); }
         let size = fs::metadata(&part).map_or(0, |m| m.len());
         if size < MIN_AUDIO_BYTES {
             return Err("The download was empty".into());
@@ -419,7 +422,8 @@ mod tests {
                 .map(|f| f.clone().into_bytes())
                 .ok_or_else(|| "The podcast's server refused the request".into())
         }
-        fn download(&self, url: &str, dest: &Path, plain_ok: bool) -> Result<(), String> {
+        fn download(&self, url: &str, dest: &Path, plain_ok: bool, cancelled: &AtomicBool) -> Result<(), String> {
+            if cancelled.load(std::sync::atomic::Ordering::Acquire) { return Err("Download cancelled".into()); }
             self.ask(url, plain_ok)?;
             let bytes = self.audio.get(url).ok_or("No internet connection")?;
             fs::write(dest, bytes).map_err(|e| e.to_string())
