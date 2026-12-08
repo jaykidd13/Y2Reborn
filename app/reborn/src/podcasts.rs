@@ -278,6 +278,7 @@ impl Worker {
         std::thread::Builder::new()
             .name("podcast-feeds".into())
             .spawn(move || {
+                reborn_platform::lower_thread_priority();
                 while let Ok(job) = feed_jobs.recv() {
                     let sent = match job {
                         FeedJob::Read(card) => {
@@ -297,6 +298,7 @@ impl Worker {
         std::thread::Builder::new()
             .name("podcast-download".into())
             .spawn(move || {
+                reborn_platform::lower_thread_priority();
                 while let Ok(job) = download_jobs.recv() {
                     let id = job.episode.id.clone();
                     let result = download(
