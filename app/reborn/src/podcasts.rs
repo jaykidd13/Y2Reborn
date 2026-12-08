@@ -784,6 +784,34 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn symlinked_episode_audio_is_not_marked_as_downloaded() {
+        use std::os::unix::fs::symlink;
+        let card = card("symlink-audio");
+        let show_dir = card.join(FOLDER).join("Garden");
+        fs::create_dir_all(&show_dir).unwrap();
+        let episode = Episode {
+            id: "0123456789abcdef".into(),
+            url: "https://media.example.org/safe.mp3".into(),
+            ..Default::default()
+        };
+        let show = Show {
+            feed: GARDEN.into(),
+            title: "Garden".into(),
+            episodes: vec![episode.clone()],
+            ..Default::default()
+        };
+        fs::write(show_dir.join(INDEX_FILE), serde_json::to_vec(&show).unwrap()).unwrap();
+        let outside = card.join("outside.mp3");
+        fs::write(&outside, b"not on card").unwrap();
+        symlink(&outside, show_dir.join(episode.file_name())).unwrap();
+
+        let loaded = read_card(&card);
+        assert!(!loaded.on_card.contains(&episode.id));
+        fs::remove_dir_all(card).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn podcast_metadata_symlinks_are_not_read_from_the_card() {
         use std::os::unix::fs::symlink;
         let card = card("symlink-metadata");
