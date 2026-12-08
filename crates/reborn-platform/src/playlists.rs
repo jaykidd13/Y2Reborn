@@ -63,6 +63,7 @@ pub fn hidden(name: &str) -> bool {
 pub fn hidden_or_system(name: &str) -> bool {
     hidden(name)
         || [
+            reborn_core::podcasts::FOLDER,
             "System Volume Information",
             "$RECYCLE.BIN",
             "LOST.DIR",
