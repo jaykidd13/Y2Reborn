@@ -304,6 +304,9 @@ pub(crate) fn episode_page(v: &PodcastsView, id: &str) -> Vec<Block> {
             actions.push(Item::new("Mark played", format!("pod_played:{id}")));
         }
         actions.push(Item::new("Delete", format!("pod_delete:{id}")));
+        if v.state.queue.iter().any(|queued| queued == id) {
+            actions.push(Item::new("Remove from Up Next", format!("pod_queue_remove:{id}")));
+        }
         // Queue actions live in their own row to keep the 480px pill layout readable.
     } else if v.state.wanted.iter().any(|w| w == id) {
         let label = match v.download_progress(id) {
