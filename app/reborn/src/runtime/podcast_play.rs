@@ -308,7 +308,8 @@ impl Runtime {
         self.model.position_ms = saved.position_ms;
         self.model.book = saved.book;
         let was_playing = matches!(saved.playback, PlaybackState::Playing | PlaybackState::Buffering);
-        let was_stopped = saved.playback == PlaybackState::Stopped;
+        // An errored session is not an instruction to start playback again.
+        let was_stopped = matches!(saved.playback, PlaybackState::Stopped | PlaybackState::Error);
         self.model.invalidate();
         self.podcasts.playing = None;
         self.ui.podcasts.state.current_episode = None;
