@@ -586,11 +586,15 @@ mod tests {
         assert_eq!(state.speed(), 1.5);
         state.set_speed_percent(175);
         state.listened("episode-1", 120_000, 600_000);
+        state.start_episode("episode-1");
+        state.enqueue("episode-2", false);
         save_state(&root, &state).unwrap();
         let loaded = load_state(&root);
         assert_eq!(loaded.speed_percent, 175);
         assert_eq!(loaded.speed(), 1.75);
         assert_eq!(loaded.resume_ms("episode-1"), 115_000);
+        assert_eq!(loaded.current_episode.as_deref(), Some("episode-1"));
+        assert_eq!(loaded.queue, ["episode-2"]);
         fs::remove_dir_all(root).unwrap();
     }
 
