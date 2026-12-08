@@ -210,7 +210,7 @@ pub struct Listening {
 }
 
 /// Listening and downloads, kept by the application between runs.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PodcastState {
     /// By episode id.
@@ -222,9 +222,43 @@ pub struct PodcastState {
     pub seen: BTreeSet<String>,
     /// When the feeds were last read, unix seconds.
     pub checked: Option<i64>,
+    /// Podcast-only playback rate in percent. Independent of music and audiobooks.
+    #[serde(default = "default_speed_percent")]
+    pub speed_percent: u16,
+}
+
+const fn default_speed_percent() -> u16 { 150 }
+
+impl Default for PodcastState {
+    fn default() -> Self {
+        Self {
+            listening: BTreeMap::new(),
+            wanted: Vec::new(),
+            seen: BTreeSet::new(),
+            checked: None,
+            speed_percent: default_speed_percent(),
+        }
+    }
 }
 
 impl PodcastState {
+    /// Podcast playback rate, bounded to 0.50×–2.00× in 0.05× steps.
+    pub fn speed(&self) -> f32 {
+        f32::from(self.speed_percent.clamp(50, 200)) / 100.0
+    }
+
+    /// Set the podcast-only rate. Values are clamped and rounded to the nearest 5%.
+    /// Returns true only when the persisted setting changes.
+    pub fn set_speed_percent(&mut self, percent: u16) -> bool {
+        let bounded = percent.clamp(50, 200);
+        let stepped = ((u32::from(bounded) + 2) / 5 * 5).clamp(50, 200) as u16;
+        if self.speed_percent == stepped {
+            return false;
+        }
+        self.speed_percent = stepped;
+        true
+    }
+
     pub fn listening(&self, id: &str) -> Listening {
         self.listening.get(id).copied().unwrap_or_default()
     }
@@ -370,6 +404,25 @@ mod tests {
             episodes: ids.iter().map(|(id, p)| episode(id, *p)).collect(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn podcast_speed_is_independent_bounded_stepped_and_backward_compatible() {
+        let mut state = PodcastState::default();
+        assert_eq!(state.speed(), 1.5);
+        assert!(state.set_speed_percent(153));
+        assert_eq!(state.speed_percent, 155);
+        assert_eq!(state.speed(), 1.55);
+        assert!(!state.set_speed_percent(154));
+        assert!(state.set_speed_percent(10));
+        assert_eq!(state.speed_percent, 50);
+        assert!(state.set_speed_percent(999));
+        assert_eq!(state.speed_percent, 200);
+        let old = r#"{"listening":{},"wanted":[],"seen":[],"checked":null}"#;
+        let migrated: PodcastState = serde_json::from_str(old).unwrap();
+        assert_eq!(migrated.speed_percent, 150);
+        let encoded = serde_json::to_vec(&migrated).unwrap();
+        assert_eq!(serde_json::from_slice::<PodcastState>(&encoded).unwrap(), migrated);
     }
 
     #[test]
