@@ -27,7 +27,7 @@ impl Fetch for Curl {
     fn feed(&self, url: &str, plain_ok: bool) -> Result<Vec<u8>, String> {
         reborn_platform::podcast_fetch::feed(url, plain_ok)
     }
-    fn download(&self, url: &str, dest: &Path, plain_ok: bool) -> Result<(), String> {
+    fn download(&self, url: &str, dest: &Path, plain_ok: bool, cancelled: &AtomicBool) -> Result<(), String> {
         reborn_platform::podcast_fetch::download_cancellable(url, dest, plain_ok, cancelled)
     }
 }
