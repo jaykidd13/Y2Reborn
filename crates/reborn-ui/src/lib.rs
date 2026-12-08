@@ -761,6 +761,7 @@ fn route(key: &str) -> Option<Screen> {
         "display" => Screen::SettingsDisplay,
         "customize" => Screen::Customize,
         "audiobooks" => Screen::Audiobooks,
+        "podcasts" => Screen::Podcasts,
         "videos" => Screen::Videos,
         "home_menu" => Screen::HomeMenu,
         "system" => Screen::SettingsSystem,
