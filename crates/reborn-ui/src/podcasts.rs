@@ -169,8 +169,11 @@ fn subscriptions_page(ui: &Ui) -> Page {
             ..Default::default()
         };
     }
-    let mut rows = vec![Item::new("Check for New Episodes", "pod_refresh")
-        .with_secondary(v.checked_text(online(ui)))];
+    let mut rows = vec![
+        Item::new("Check for New Episodes", "pod_refresh")
+            .with_secondary(v.checked_text(online(ui))),
+        Item::new("Export Subscriptions", "pod_export"),
+    ];
     for show in &v.shows {
         let here = show.episodes.iter().filter(|e| v.is_on_card(&e.id)).count();
         let detail = match here {
@@ -212,6 +215,7 @@ fn home_page(ui: &Ui) -> Page {
         Item::new("History", "pod_history").with_kind(RowKind::Chevron),
         Item::new("Up Next", "pod_queue").with_secondary(format!("{} queued", v.state.queue.len())).with_kind(RowKind::Chevron),
         Item::new("Check for New Episodes", "pod_refresh").with_secondary(v.checked_text(online(ui))),
+        Item::new("Export Subscriptions", "pod_export"),
     ], ..Default::default() }
 }
 
@@ -377,6 +381,7 @@ impl Ui {
                 Effect::None
             }
             "pod_refresh" => Effect::PodcastRefresh,
+            "pod_export" => Effect::PodcastExport,
             "pod_subscriptions" => { Self::go(m, Screen::PodcastSubscriptions, ""); Effect::None }
             "pod_recent" => { Self::go(m, Screen::PodcastRecent, ""); Effect::None }
             "pod_downloads" => { Self::go(m, Screen::PodcastDownloads, ""); Effect::None }
