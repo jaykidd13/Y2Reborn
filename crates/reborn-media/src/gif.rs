@@ -12,8 +12,8 @@ use std::{
 
 use oxideav_gif::{DecodeOptions, GifFile, Playback, PlaybackFrame};
 
-/// Maximum compressed GIF file accepted from removable storage (4 MiB).
-pub const MAX_GIF_FILE_BYTES: u64 = 4 * 1024 * 1024;
+/// Maximum compressed GIF file accepted from removable storage (1 MiB).
+pub const MAX_GIF_FILE_BYTES: u64 = 1024 * 1024;
 /// Y2 panel width; reject larger logical screens rather than silently allocate.
 pub const MAX_GIF_WIDTH: u32 = 480;
 /// Y2 panel height; reject larger logical screens rather than silently allocate.
@@ -63,6 +63,13 @@ impl GifAnimation {
 
         let file = oxideav_gif::parse_with(bytes, &options)
             .map_err(|error| format!("Couldn't decode GIF: {error}"))?;
+        if !file
+            .blocks
+            .iter()
+            .any(|block| matches!(block, oxideav_gif::Block::Image(_)))
+        {
+            return Err("GIF contains no image frames".into());
+        }
         Ok(Self { file })
     }
 
@@ -115,7 +122,7 @@ mod tests {
         let frame = animation.frames().next().expect("one frame").expect("decode frame");
         assert_eq!(frame.canvas.width, 1);
         assert_eq!(frame.canvas.height, 1);
-        assert_eq!(frame.canvas.pixels, rgba);
+        assert_eq!(frame.canvas.pixels.as_slice(), &rgba);
     }
 
     #[test]
