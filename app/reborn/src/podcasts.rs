@@ -468,6 +468,20 @@ mod tests {
     }
 
     #[test]
+    fn local_feed_lists_opml_and_show_indexes_are_bounded() {
+        let card = card("bounded-metadata");
+        fs::write(card.join(FOLDER).join(FEEDS_FILE), vec![b'x'; MAX_FEED_LIST_BYTES + 1]).unwrap();
+        assert!(feeds(&card).is_empty());
+        fs::write(card.join(FOLDER).join(FEEDS_FILE), (0..MAX_FEEDS + 5)
+            .map(|n| format!("https://feeds.example.org/{n}.xml\\n")).collect::<String>()).unwrap();
+        assert_eq!(feeds(&card).len(), MAX_FEEDS);
+        fs::create_dir_all(card.join(FOLDER).join("Huge")).unwrap();
+        fs::write(card.join(FOLDER).join("Huge").join(INDEX_FILE), vec![b'x'; MAX_SHOW_INDEX_BYTES + 1]).unwrap();
+        assert!(read_card(&card).shows.is_empty());
+        fs::remove_dir_all(card).unwrap();
+    }
+
+    #[test]
     fn a_refresh_writes_each_show_index_and_keeps_its_folder() {
         let card = card("refresh");
         assert!(refresh(&card, &Fixture::default()).is_err());
