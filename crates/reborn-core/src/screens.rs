@@ -59,6 +59,16 @@ pub enum Screen {
     Audiobooks,
     /// Podcast subscriptions and downloaded episodes, kept apart from Songs.
     Podcasts,
+    /// The podcast subscriptions list.
+    PodcastSubscriptions,
+    /// Recently published podcast episodes across subscriptions.
+    PodcastRecent,
+    /// Downloaded and pending podcast episodes.
+    PodcastDownloads,
+    /// Podcast listening history.
+    PodcastHistory,
+    /// Upcoming podcast episodes, separate from the music queue.
+    PodcastQueue,
     /// One podcast show; the navigation filter holds its SD-card folder.
     PodcastShow,
     /// One podcast episode; the navigation filter holds its stable episode ID.
