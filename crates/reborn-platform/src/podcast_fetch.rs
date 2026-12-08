@@ -5,15 +5,12 @@ use std::{
     fs::OpenOptions,
     io::{Read, Write},
     path::Path,
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     sync::mpsc::sync_channel,
     sync::atomic::{AtomicBool, Ordering},
     thread,
     time::Duration,
 };
-
-#[cfg(test)]
-use std::process::Child;
 
 /// Feeds larger than this are refused (long-running shows reach a few MB).
 pub const MAX_FEED_BYTES: u64 = 8 * 1024 * 1024;
@@ -118,15 +115,24 @@ pub fn download_cancellable(
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("curl unavailable: {e}"))?;
+    download_child_to_file(child, dest, cancelled, MAX_EPISODE_BYTES)
+}
+
+
+/// Streams a child process into a destination under a hard byte cap. The
+/// one-chunk channel keeps cancellation responsive even while stdout reads
+/// are blocked waiting for network data.
+fn download_child_to_file(
+    mut child: Child,
+    dest: &Path,
+    cancelled: &AtomicBool,
+    max_bytes: u64,
+) -> Result<(), String> {
     let Some(stdout) = child.stdout.take() else {
         let _ = child.kill();
         let _ = child.wait();
         return Err("Couldn't read podcast download".into());
     };
-
-    // Drain curl on a bounded channel so the caller can check cancellation
-    // while the network read is blocked. Never let an unknown-length response
-    // write past MAX_EPISODE_BYTES, even with curl versions before 8.4.0.
     let (sender, receiver) = sync_channel::<Result<Vec<u8>, String>>(1);
     let reader = thread::spawn(move || {
         let mut stdout = stdout;
@@ -169,7 +175,7 @@ pub fn download_cancellable(
         }
         match receiver.recv_timeout(Duration::from_millis(100)) {
             Ok(Ok(chunk)) => {
-                if let Err(error) = write_bounded_chunk(&mut output, &chunk, &mut total, MAX_EPISODE_BYTES) {
+                if let Err(error) = write_bounded_chunk(&mut output, &chunk, &mut total, max_bytes) {
                     let _ = child.kill();
                     let _ = child.wait();
                     drop(receiver);
@@ -236,25 +242,6 @@ fn write_bounded_chunk(
     Ok(())
 }
 
-#[cfg(test)]
-fn wait_or_cancel(child: &mut Child, cancelled: &AtomicBool) -> Result<std::process::ExitStatus, String> {
-    loop {
-        if cancelled.load(Ordering::Acquire) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("Download cancelled".into());
-        }
-        match child.try_wait() {
-            Ok(Some(status)) => return Ok(status),
-            Ok(None) => thread::sleep(Duration::from_millis(100)),
-            Err(error) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!("Couldn't monitor download: {error}"));
-            }
-        }
-    }
-}
 
 fn failure(code: Option<i32>) -> String {
     match code {
@@ -304,24 +291,56 @@ mod tests {
         assert!(!dest.exists());
     }
 
+    #[test]
+    fn child_download_accepts_exact_limit_and_rejects_over_limit() {
+        let dest = std::env::temp_dir().join(format!(
+            "reborn-bounded-episode-{}.part",
+            std::process::id()
+        ));
+        let child = Command::new("sh")
+            .args(["-c", "printf 1234"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        download_child_to_file(child, &dest, &AtomicBool::new(false), 4).unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"1234");
+
+        let child = Command::new("sh")
+            .args(["-c", "printf 12345"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        assert_eq!(
+            download_child_to_file(child, &dest, &AtomicBool::new(false), 4),
+            Err("Too large to download".into())
+        );
+        assert!(!dest.exists());
+    }
+
     #[cfg(unix)]
     #[test]
-    fn cancellation_kills_a_running_child_process() {
+    fn cancellation_kills_child_during_streamed_download() {
         use std::sync::Arc;
         let cancelled = Arc::new(AtomicBool::new(false));
         let trigger = Arc::clone(&cancelled);
-        let mut child = Command::new("sh")
-            .args(["-c", "exec sleep 5"])
-            .spawn()
-            .unwrap();
         let setter = thread::spawn(move || {
             thread::sleep(Duration::from_millis(150));
             trigger.store(true, Ordering::Release);
         });
-        let result = wait_or_cancel(&mut child, &cancelled);
+        let child = Command::new("sh")
+            .args(["-c", "while :; do printf x; done"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let dest = std::env::temp_dir().join(format!(
+            "reborn-cancelled-stream-{}.part",
+            std::process::id()
+        ));
+        let result = download_child_to_file(child, &dest, &cancelled, MAX_EPISODE_BYTES);
         setter.join().unwrap();
-        assert_eq!(result.unwrap_err(), "Download cancelled");
-        assert!(child.try_wait().unwrap().is_some());
+        assert_eq!(result, Err("Download cancelled".into()));
+        assert!(!dest.exists());
     }
 
     #[test]
