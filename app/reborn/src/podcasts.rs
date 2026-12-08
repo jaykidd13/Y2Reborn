@@ -473,7 +473,7 @@ mod tests {
         fs::write(card.join(FOLDER).join(FEEDS_FILE), vec![b'x'; MAX_FEED_LIST_BYTES + 1]).unwrap();
         assert!(feeds(&card).is_empty());
         fs::write(card.join(FOLDER).join(FEEDS_FILE), (0..MAX_FEEDS + 5)
-            .map(|n| format!("https://feeds.example.org/{n}.xml\\n")).collect::<String>()).unwrap();
+            .map(|n| format!("https://feeds.example.org/{n}.xml\n")).collect::<String>()).unwrap();
         assert_eq!(feeds(&card).len(), MAX_FEEDS);
         fs::create_dir_all(card.join(FOLDER).join("Huge")).unwrap();
         fs::write(card.join(FOLDER).join("Huge").join(INDEX_FILE), vec![b'x'; MAX_SHOW_INDEX_BYTES + 1]).unwrap();
