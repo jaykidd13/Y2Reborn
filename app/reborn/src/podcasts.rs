@@ -8,7 +8,7 @@ use reborn_core::podcasts::{
 use std::{
     collections::HashSet,
     fs,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     sync::mpsc::{channel, Receiver, Sender},
 };
 
@@ -128,6 +128,9 @@ pub fn feeds(card: &Path) -> Vec<String> {
 /// and which episodes' audio is there.
 pub fn read_card(card: &Path) -> Card {
     let dir = card.join(FOLDER);
+    if !fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_dir()) {
+        return Card::default();
+    }
     let mut shows: Vec<Show> = vec![];
     let mut on_card = HashSet::new();
     for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
@@ -179,16 +182,49 @@ pub fn read_card(card: &Path) -> Card {
 /// The podcast folder, with the marker that keeps its audio out of Songs.
 fn folder(card: &Path) -> Result<PathBuf, String> {
     let dir = card.join(FOLDER);
-    fs::create_dir_all(&dir).map_err(|e| format!("Couldn't make the Podcasts folder: {e}"))?;
+    match fs::symlink_metadata(&dir) {
+        Ok(metadata) if metadata.file_type().is_dir() => {}
+        Ok(_) => return Err("The Podcasts path on the SD card is not a regular directory".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir(&dir)
+                .map_err(|e| format!("Couldn't make the Podcasts folder: {e}"))?;
+        }
+        Err(error) => return Err(format!("Couldn't inspect the Podcasts folder: {error}")),
+    }
     let marker = dir.join(MARKER);
-    if !marker.exists() {
-        fs::write(
-            &marker,
-            b"Kept by Reborn: these episodes are listed under Podcasts, not Songs.\n",
-        )
-        .map_err(|e| e.to_string())?;
+    match fs::symlink_metadata(&marker) {
+        Ok(metadata) if metadata.file_type().is_file() => {}
+        Ok(_) => return Err("The Podcasts marker is not a regular file".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            fs::write(
+                &marker,
+                b"Kept by Reborn: these episodes are listed under Podcasts, not Songs.\n",
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        Err(error) => return Err(format!("Couldn't inspect the Podcasts marker: {error}")),
     }
     Ok(dir)
+}
+
+fn show_directory(base: &Path, name: &str, create: bool) -> Result<PathBuf, String> {
+    let mut components = Path::new(name).components();
+    if !matches!(components.next(), Some(Component::Normal(_))) || components.next().is_some() {
+        return Err("Invalid podcast show folder".into());
+    }
+    if !fs::symlink_metadata(base).is_ok_and(|m| m.file_type().is_dir()) {
+        return Err("The Podcasts folder is not a regular directory".into());
+    }
+    let dir = base.join(name);
+    match fs::symlink_metadata(&dir) {
+        Ok(metadata) if metadata.file_type().is_dir() => Ok(dir),
+        Ok(_) => Err("The podcast show folder is not a regular directory".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && create => {
+            fs::create_dir(&dir).map_err(|e| e.to_string())?;
+            Ok(dir)
+        }
+        Err(error) => Err(format!("Couldn't open the podcast show folder: {error}")),
+    }
 }
 
 /// Reads every listed feed and writes each show's index; shows already on
@@ -249,8 +285,8 @@ pub fn download(
     fetch: &dyn Fetch,
     started: impl FnOnce(&Path),
 ) -> Result<(), String> {
-    let dir = folder(card)?.join(show_folder);
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let base = folder(card)?;
+    let dir = show_directory(&base, show_folder, true)?;
     let name = episode.file_name();
     let dest = dir.join(&name);
     if dest.is_file() {
@@ -279,7 +315,10 @@ pub fn download(
 
 /// Deletes an episode's audio (and any partial download) from the card.
 pub fn delete(card: &Path, show_folder: &str, episode: &Episode) {
-    let dir = card.join(FOLDER).join(show_folder);
+    let base = card.join(FOLDER);
+    let Ok(dir) = show_directory(&base, show_folder, false) else {
+        return;
+    };
     let name = episode.file_name();
     let _ = fs::remove_file(dir.join(format!("{name}.part")));
     let _ = fs::remove_file(dir.join(name));
@@ -723,6 +762,44 @@ mod tests {
         symlink(&external_show, dir.join("Linked Show")).unwrap();
         assert!(read_card(&card).shows.is_empty());
 
+        fs::remove_dir_all(card).unwrap();
+    }
+ 
+    #[cfg(unix)]
+    #[test]
+    fn podcast_folder_symlinks_are_never_followed_for_reads_or_writes() {
+        use std::os::unix::fs::symlink;
+
+        let card = card("podcasts-folder-symlink");
+        let dir = card.join(FOLDER);
+        fs::remove_dir_all(&dir).unwrap();
+        let external = card.join("outside-podcasts");
+        let show_dir = external.join("Garden");
+        fs::create_dir_all(&show_dir).unwrap();
+        let show = reborn_core::feed::parse_rss(
+            GARDEN,
+            &rss("Garden", &[("episode-1", "01 Oct 2025 00:00:00 GMT")]),
+        )
+        .unwrap();
+        fs::write(
+            show_dir.join(INDEX_FILE),
+            serde_json::to_vec(&show).unwrap(),
+        )
+        .unwrap();
+        symlink(&external, &dir).unwrap();
+
+        assert!(feeds(&card).is_empty());
+        assert!(read_card(&card).shows.is_empty());
+        assert!(folder(&card).is_err());
+        assert!(download(
+            &card,
+            "../outside-podcasts/Garden",
+            GARDEN,
+            &show.episodes[0],
+            &Fixture::default(),
+            |_| {},
+        )
+        .is_err());
         fs::remove_dir_all(card).unwrap();
     }
 
