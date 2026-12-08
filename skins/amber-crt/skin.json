@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "name": "Amber CRT",
+  "author": "Y2 Customization Shop",
+  "version": "1.0.0",
+  "description": "Warm amber monochrome inspired by classic displays.",
+  "palette": {
+    "bg": "#100D07",
+    "text": "#FFF2D0",
+    "muted": "#D8BE8B",
+    "dim": "#B19A6E",
+    "accent": "#FFB547",
+    "sheet": "#21190C",
+    "track": "#403019"
+  }
+}
