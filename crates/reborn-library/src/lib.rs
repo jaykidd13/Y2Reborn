@@ -2331,6 +2331,8 @@ mod tests {
         // Video containers stay out: a music video would fail every scan.
         assert!(supported(Path::new("clip.mp4")));
         assert!(supported(Path::new("Film.MKV")));
+        // Animated GIFs must never enter the audio Track/catalog path.
+        assert!(!supported(Path::new("animation.gif")));
         assert!(!supported(Path::new("notes.txt")));
         assert!(!supported(Path::new("a.txt")));
         assert!(!supported(Path::new("/media/sd/Album/._01 Song.mp3")));
