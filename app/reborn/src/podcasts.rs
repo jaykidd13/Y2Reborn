@@ -58,26 +58,59 @@ pub struct Card {
 /// Downloads smaller than this are error pages, not audio.
 const MIN_AUDIO_BYTES: u64 = 16 * 1024;
 
+/// Local subscription lists are user-controlled SD-card input. Bound their
+/// size before reading/parsing them on the Y2's memory-constrained target.
+const MAX_FEED_LIST_BYTES: u64 = 256 * 1024;
+const MAX_OPML_BYTES: u64 = 1024 * 1024;
+const MAX_SHOW_INDEX_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_FEEDS: usize = 200;
+
+/// Read only a regular file within its size budget; symlinks are not trusted
+/// as card content and must not redirect reads into internal storage.
+fn read_regular_file_limited(path: &Path, max_bytes: u64) -> Option<Vec<u8>> {
+    let metadata = fs::symlink_metadata(path).ok()?;
+    if !metadata.file_type().is_file() || metadata.len() > max_bytes {
+        return None;
+    }
+    let bytes = fs::read(path).ok()?;
+    (bytes.len() as u64 <= max_bytes).then_some(bytes)
+}
+
 /// The feed addresses in `Podcasts/feeds.txt` and `Podcasts/*.opml`.
 pub fn feeds(card: &Path) -> Vec<String> {
     let dir = card.join(FOLDER);
-    let mut out = fs::read(dir.join(FEEDS_FILE))
-        .map(|b| feed_urls(&String::from_utf8_lossy(&b)))
+    if !fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_dir()) {
+        return vec![];
+    }
+
+    let mut out = read_regular_file_limited(&dir.join(FEEDS_FILE), MAX_FEED_LIST_BYTES)
+        .map(|bytes| feed_urls(&String::from_utf8_lossy(&bytes)))
         .unwrap_or_default();
+    out.truncate(MAX_FEEDS);
+
     let mut lists: Vec<PathBuf> = fs::read_dir(&dir)
         .into_iter()
         .flatten()
         .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("opml"))
+        .filter(|entry| {
+            entry.file_type().is_ok_and(|kind| kind.is_file())
+                && entry
+                    .path()
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("opml"))
         })
+        .map(|entry| entry.path())
         .collect();
     lists.sort();
+
     for list in lists {
-        let text = fs::read(&list).unwrap_or_default();
-        for url in reborn_core::feed::opml_urls(&String::from_utf8_lossy(&text)) {
+        let Some(bytes) = read_regular_file_limited(&list, MAX_OPML_BYTES) else {
+            continue;
+        };
+        for url in reborn_core::feed::opml_urls(&String::from_utf8_lossy(&bytes)) {
+            if out.len() >= MAX_FEEDS {
+                return out;
+            }
             if !out.contains(&url) {
                 out.push(url);
             }
@@ -93,18 +126,29 @@ pub fn read_card(card: &Path) -> Card {
     let mut shows: Vec<Show> = vec![];
     let mut on_card = HashSet::new();
     for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
-        let Ok(bytes) = fs::read(entry.path().join(INDEX_FILE)) else {
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
+        let show_dir = entry.path();
+        let Some(bytes) =
+            read_regular_file_limited(&show_dir.join(INDEX_FILE), MAX_SHOW_INDEX_BYTES)
+        else {
             continue;
         };
         let Ok(mut show) = serde_json::from_slice::<Show>(&bytes) else {
             continue;
         };
         show.folder = entry.file_name().to_string_lossy().into_owned();
-        let files: HashSet<String> = fs::read_dir(entry.path())
+        let files: HashSet<String> = fs::read_dir(&show_dir)
             .into_iter()
             .flatten()
             .flatten()
-            .map(|f| f.file_name().to_string_lossy().into_owned())
+            .filter_map(|file| {
+                file.file_type()
+                    .ok()
+                    .filter(|kind| kind.is_file())
+                    .map(|_| file.file_name().to_string_lossy().into_owned())
+            })
             .collect();
         on_card.extend(
             show.episodes
@@ -607,4 +651,64 @@ mod tests {
         assert_eq!(load_state(&root), Default::default());
         fs::remove_dir_all(root).unwrap();
     }
+    #[test]
+    fn local_subscription_inputs_are_bounded_and_feed_count_is_capped() {
+        let card = card("bounded-subscriptions");
+        let dir = card.join(FOLDER);
+
+        fs::write(
+            dir.join(FEEDS_FILE),
+            vec![b'x'; MAX_FEED_LIST_BYTES as usize + 1],
+        )
+        .unwrap();
+        assert!(feeds(&card).is_empty());
+
+        let subscriptions = (0..MAX_FEEDS + 1)
+            .map(|i| format!("https://feeds.example.org/{i}.xml"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        fs::write(dir.join(FEEDS_FILE), subscriptions).unwrap();
+        assert_eq!(feeds(&card).len(), MAX_FEEDS);
+
+        fs::write(dir.join("oversized.opml"), vec![b'x'; MAX_OPML_BYTES as usize + 1])
+            .unwrap();
+        assert_eq!(feeds(&card).len(), MAX_FEEDS);
+        fs::remove_dir_all(card).unwrap();
+    }
+
+    #[test]
+    fn oversized_show_indexes_are_ignored() {
+        let card = card("bounded-index");
+        let show = card.join(FOLDER).join("Garden");
+        fs::create_dir_all(&show).unwrap();
+        fs::write(
+            show.join(INDEX_FILE),
+            vec![b'x'; MAX_SHOW_INDEX_BYTES as usize + 1],
+        )
+        .unwrap();
+        assert!(read_card(&card).shows.is_empty());
+        fs::remove_dir_all(card).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn subscription_and_show_symlinks_are_not_followed() {
+        use std::os::unix::fs::symlink;
+
+        let card = card("no-symlinks");
+        let dir = card.join(FOLDER);
+        let external = card.join("external.txt");
+        fs::write(&external, "https://feeds.example.org/outside.xml").unwrap();
+        symlink(&external, dir.join(FEEDS_FILE)).unwrap();
+        assert!(feeds(&card).is_empty());
+
+        let external_show = card.join("external-show");
+        fs::create_dir_all(&external_show).unwrap();
+        fs::write(external_show.join(INDEX_FILE), b"{}").unwrap();
+        symlink(&external_show, dir.join("Linked Show")).unwrap();
+        assert!(read_card(&card).shows.is_empty());
+
+        fs::remove_dir_all(card).unwrap();
+    }
+
 }
