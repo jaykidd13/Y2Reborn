@@ -68,7 +68,7 @@ The current framebuffer frontend defaults to SDL, but its target defaults expose
 ### Integration risks
 
 - NetSurf is GPL-2.0-only. Keep it as a separate process if adopting it; review distribution obligations before packaging.
-- Y2Linux currently has curl, OpenSSL, CA certificates, DRM/Mesa and a custom Reborn GLES display path, but no NetSurf/libnsfb package in the production defconfig.
+- Y2Linux currently has curl, OpenSSL, CA certificates, DRM/Mesa and a custom Reborn GLES display path, but no NetSurf/libnsfb or SDL package in the production defconfig.
 - Confirm whether the target image exposes a usable `/dev/fb0` and input path while Reborn owns the display. The Y2Linux display path may be DRM/KMS rather than a directly usable fbdev surface.
 - Buildroot packaging and NetSurf's dependencies (libnsfb, parser/CSS/DOM libraries, Duktape, image libraries and fonts) need a size/runtime audit.
 - Captive portal pages vary: test redirect, form submission, cookies, TLS/time errors, JavaScript-dependent portals, and return-to-Reborn behavior.
@@ -82,7 +82,7 @@ The current framebuffer frontend defaults to SDL, but its target defaults expose
 4. Verify a local captive portal test page with a form, cookies and JavaScript.
 5. Measure binary/dependency footprint, startup time, idle/peak RAM and CPU before deciding whether to package it.
 
-If the Linux framebuffer provider is unavailable on the target, investigate a small DRM/GBM surface adapter around libnsfb rather than importing an entire desktop.
+If a repaired fbdev provider proves unreliable, investigate a libnsfb RAM surface with a shared-memory/IPC bridge into Reborn's renderer, or a small DRM/GBM provider. Both are additional engineering; do not assume either exists.
 
 ## Y2-specific repository findings
 
