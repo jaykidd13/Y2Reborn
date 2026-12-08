@@ -639,3 +639,57 @@ impl Runtime {
         }
     }
 }
+
+#[cfg(test)]
+mod music_session_tests {
+    use super::*;
+
+    fn root(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("reborn-music-session-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    #[test]
+    fn music_session_survives_atomic_save_and_reload() {
+        let root = root("roundtrip");
+        let session = MusicSession {
+            queue: vec![Track {
+                id: 42,
+                path: PathBuf::from("/media/sd/Music/song.mp3"),
+                title: "Saved song".into(),
+                online: true,
+                ..Default::default()
+            }],
+            queue_entry_ids: vec![reborn_core::QueueEntryId(7)],
+            queue_queued: vec![],
+            queue_order: vec![reborn_core::QueueEntryId(7)],
+            queue_source: "Songs".into(),
+            queue_origin: None,
+            queue_position: 0,
+            position_ms: 123_456,
+            playback: PlaybackState::Paused,
+            book: None,
+        };
+        save_music_session(&root, &session).unwrap();
+        let restored = load_music_session(&root).unwrap().unwrap();
+        assert_eq!(restored.queue[0].id, 42);
+        assert_eq!(restored.queue[0].title, "Saved song");
+        assert_eq!(restored.queue_entry_ids, [reborn_core::QueueEntryId(7)]);
+        assert_eq!(restored.position_ms, 123_456);
+        assert_eq!(restored.playback, PlaybackState::Paused);
+        clear_music_session(&root);
+        assert!(load_music_session(&root).unwrap().is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn oversized_music_session_is_rejected_before_deserialization() {
+        let root = root("oversized");
+        fs::create_dir_all(root.join("state")).unwrap();
+        fs::write(music_session_path(&root), vec![b'x'; MAX_MUSIC_SESSION_BYTES + 1]).unwrap();
+        assert!(load_music_session(&root).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+}
