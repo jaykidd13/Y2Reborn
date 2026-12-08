@@ -56,6 +56,8 @@ mod views_coverflow;
 mod views_library;
 mod views_playing;
 mod views_playlists;
+mod podcasts;
+mod views_podcasts;
 mod views_queue;
 mod views_quick;
 mod views_radio;
