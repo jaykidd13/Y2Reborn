@@ -58,8 +58,9 @@ mod tests {
     fn add_show(root: &Path, folder: &str, title: &str, feed: &str) {
         let directory = root.join(FOLDER).join(folder);
         fs::create_dir_all(&directory).unwrap();
+        let escaped_title = title.replace('&', "&amp;");
         let xml = format!(
-            "<rss><channel><title>{title}</title><item><title>Episode</title><guid>{folder}-1</guid><enclosure url=\"https://media.example.org/{folder}.mp3\" length=\"20000\" type=\"audio/mpeg\"/></item></channel></rss>"
+            "<rss><channel><title>{escaped_title}</title><item><title>Episode</title><guid>{folder}-1</guid><enclosure url=\"https://media.example.org/{folder}.mp3\" length=\"20000\" type=\"audio/mpeg\"/></item></channel></rss>"
         );
         let show = reborn_core::feed::parse_rss(feed, &xml).unwrap();
         fs::write(
