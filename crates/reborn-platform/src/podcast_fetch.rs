@@ -2,9 +2,11 @@
 //! TLS and certificates come from the platform (Y2Linux ships curl and the
 //! CA bundle). Errors are worded for the UI.
 use std::{
-    io::Read,
+    fs::OpenOptions,
+    io::{Read, Write},
     path::Path,
     process::{Child, Command, Stdio},
+    sync::mpsc::sync_channel,
     sync::atomic::{AtomicBool, Ordering},
     thread,
     time::Duration,
@@ -108,17 +110,114 @@ pub fn download_cancellable(
         return Err("Download cancelled".into());
     }
     let mut child = curl(url, MAX_EPISODE_BYTES, plain_ok)?
-        .args(["--speed-limit", "1000", "--speed-time", "60", "--output"])
-        .arg(dest)
-        .arg(url)
-        .stdout(Stdio::null())
+        .args(["--speed-limit", "1000", "--speed-time", "60", url])
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("curl unavailable: {e}"))?;
-    let status = wait_or_cancel(&mut child, cancelled)?;
+    let Some(stdout) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("Couldn't read podcast download".into());
+    };
+
+    // Drain curl on a bounded channel so the caller can check cancellation
+    // while the network read is blocked. Never let an unknown-length response
+    // write past MAX_EPISODE_BYTES, even with curl versions before 8.4.0.
+    let (sender, receiver) = sync_channel::<Result<Vec<u8>, String>>(1);
+    let reader = thread::spawn(move || {
+        let mut stdout = stdout;
+        let mut buffer = [0u8; 64 * 1024];
+        loop {
+            match stdout.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(count) => {
+                    if sender.send(Ok(buffer[..count].to_vec())).is_err() {
+                        break;
+                    }
+                }
+                Err(error) => {
+                    let _ = sender.send(Err(format!("Couldn't read podcast download: {error}")));
+                    break;
+                }
+            }
+        }
+    });
+
+    let mut output = match OpenOptions::new().write(true).create(true).truncate(true).open(dest) {
+        Ok(output) => output,
+        Err(error) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            drop(receiver);
+            let _ = reader.join();
+            return Err(format!("Couldn't write to the SD card: {error}"));
+        }
+    };
+    let mut total = 0u64;
+    let transfer = loop {
+        if cancelled.load(Ordering::Acquire) {
+            let _ = child.kill();
+            let _ = child.wait();
+            drop(receiver);
+            let _ = reader.join();
+            let _ = std::fs::remove_file(dest);
+            return Err("Download cancelled".into());
+        }
+        match receiver.recv_timeout(Duration::from_millis(100)) {
+            Ok(Ok(chunk)) => {
+                if let Err(error) = write_bounded_chunk(&mut output, &chunk, &mut total, MAX_EPISODE_BYTES) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    drop(receiver);
+                    let _ = reader.join();
+                    let _ = std::fs::remove_file(dest);
+                    return Err(error);
+                }
+            }
+            Ok(Err(error)) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                drop(receiver);
+                let _ = reader.join();
+                let _ = std::fs::remove_file(dest);
+                return Err(error);
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    };
+    let _ = transfer;
+    if reader.join().is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_file(dest);
+        return Err("Podcast download reader stopped unexpectedly".into());
+    }
+    let status = child.wait().map_err(|e| format!("Couldn't wait for curl: {e}"))?;
     if !status.success() {
+        let _ = std::fs::remove_file(dest);
         return Err(failure(status.code()));
     }
+    Ok(())
+}
+
+fn write_bounded_chunk(
+    output: &mut impl Write,
+    chunk: &[u8],
+    total: &mut u64,
+    max_bytes: u64,
+) -> Result<(), String> {
+    let next = total
+        .checked_add(chunk.len() as u64)
+        .ok_or_else(|| "Too large to download".to_owned())?;
+    if next > max_bytes {
+        return Err("Too large to download".into());
+    }
+    output
+        .write_all(chunk)
+        .map_err(|error| format!("Couldn't write to the SD card: {error}"))?;
+    *total = next;
     Ok(())
 }
 
@@ -162,6 +261,20 @@ mod tests {
     fn feed_reader_enforces_the_limit_without_content_length() {
         assert_eq!(read_bounded(&b"1234"[..], 4).unwrap(), b"1234");
         assert_eq!(read_bounded(&b"12345"[..], 4), Err("Feed too large".into()));
+    }
+
+    #[test]
+    fn episode_writer_enforces_limit_before_writing_over_limit_chunk() {
+        let mut output = Vec::new();
+        let mut total = 0;
+        write_bounded_chunk(&mut output, b"1234", &mut total, 4).unwrap();
+        assert_eq!(output, b"1234");
+        assert_eq!(
+            write_bounded_chunk(&mut output, b"5", &mut total, 4),
+            Err("Too large to download".into())
+        );
+        assert_eq!(output, b"1234");
+        assert_eq!(total, 4);
     }
 
     #[test]
