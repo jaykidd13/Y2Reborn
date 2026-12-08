@@ -1710,6 +1710,16 @@ pub enum Effect {
     SetSpeaker(bool),
     /// Play the audiobook with this key.
     PlayBook(String, BookStart),
+    /// Read the podcast feeds from the SD card.
+    PodcastRefresh,
+    /// Start the next waiting podcast download.
+    PodcastDownload,
+    /// Play a downloaded podcast episode without using the music queue.
+    PlayEpisode(String),
+    /// Delete/cancel one podcast episode.
+    DeleteEpisode(String),
+    /// Podcast-only playback tempo (0.50×–2.00× in 0.05× steps).
+    SetPodcastSpeed(u16),
     /// Mark the book finished (it starts over) or not.
     SetBookFinished(String, bool),
     /// Forget where the book was left.
