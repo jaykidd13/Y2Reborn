@@ -5,18 +5,20 @@ use crate::{podcasts, Runtime};
 use reborn_core::{podcasts::FOLDER, PlaybackState, Screen, Track};
 use reborn_observability::Level;
 use reborn_ui::WifiStatus;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
     collections::HashSet,
     fs,
-    path::PathBuf,
+    io::Read,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
 /// While an episode plays, its position is saved this often.
 const SAVE_EVERY: Duration = Duration::from_secs(20);
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 struct MusicSession {
     queue: Vec<Track>,
     queue_entry_ids: Vec<reborn_core::QueueEntryId>,
@@ -28,6 +30,41 @@ struct MusicSession {
     position_ms: u64,
     playback: PlaybackState,
     book: Option<reborn_core::books::Listening>,
+}
+
+const MAX_MUSIC_SESSION_BYTES: usize = 8 * 1024 * 1024;
+
+fn music_session_path(root: &Path) -> PathBuf {
+    root.join("state/podcast-music-session.json")
+}
+
+fn save_music_session(root: &Path, session: &MusicSession) -> Result<(), String> {
+    let bytes = serde_json::to_vec(session).map_err(|e| e.to_string())?;
+    if bytes.len() > MAX_MUSIC_SESSION_BYTES {
+        return Err("Saved music queue exceeds the 8 MiB recovery limit".into());
+    }
+    fs::create_dir_all(root.join("state")).map_err(|e| e.to_string())?;
+    reborn_core::atomic_write(&music_session_path(root), &bytes).map_err(|e| e.to_string())
+}
+
+fn load_music_session(root: &Path) -> Result<Option<MusicSession>, String> {
+    let file = match fs::File::open(music_session_path(root)) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.to_string()),
+    };
+    let mut bytes = Vec::new();
+    file.take(MAX_MUSIC_SESSION_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() > MAX_MUSIC_SESSION_BYTES {
+        return Err("Saved music queue exceeds the 8 MiB recovery limit".into());
+    }
+    serde_json::from_slice(&bytes).map(Some).map_err(|e| e.to_string())
+}
+
+fn clear_music_session(root: &Path) {
+    let _ = fs::remove_file(music_session_path(root));
 }
 
 pub(crate) struct Podcasts {
@@ -196,7 +233,7 @@ impl Runtime {
         };
         let position = v.state.resume_ms(id);
         if self.podcasts.music.is_none() {
-            self.podcasts.music = Some(MusicSession {
+            let saved = MusicSession {
                 queue: self.model.queue.clone(),
                 queue_entry_ids: self.model.queue_entry_ids.clone(),
                 queue_queued: self.model.queue_queued.clone(),
@@ -207,7 +244,11 @@ impl Runtime {
                 position_ms: self.model.position_ms,
                 playback: self.model.playback,
                 book: self.model.book.clone(),
-            });
+            };
+            // Persist before replacing the live music queue so a process crash
+            // cannot strand the listener with only the temporary podcast track.
+            save_music_session(&self.root, &saved)?;
+            self.podcasts.music = Some(saved);
         }
         self.ui.podcasts.state.start_episode(id);
         self.model.book = None;
@@ -219,7 +260,11 @@ impl Runtime {
 
     /// Restore the untouched music queue after the podcast queue ends.
     fn restore_music(&mut self) -> Result<(), String> {
-        let Some(saved) = self.podcasts.music.take() else {
+        let saved = match self.podcasts.music.take() {
+            Some(saved) => Some(saved),
+            None => load_music_session(&self.root)?,
+        };
+        let Some(saved) = saved else {
             self.model.queue.clear();
             self.model.queue_entry_ids.clear();
             self.model.queue_queued.clear();
@@ -235,6 +280,7 @@ impl Runtime {
             self.ui.podcasts.state.current_episode = None;
             self.dirty.mark_both();
             self.checkpoint();
+            clear_music_session(&self.root);
             return Ok(());
         };
         self.model.queue = saved.queue;
@@ -253,17 +299,21 @@ impl Runtime {
         self.ui.podcasts.state.current_episode = None;
         self.dirty.mark_both();
         self.checkpoint();
-        if self.model.current().is_some() && !was_stopped {
-            self.load()?;
-            if !was_playing {
-                self.playback.hold(true);
-                self.model.playback = PlaybackState::Paused;
-            }
-            Ok(())
+        let restored = if self.model.current().is_some() && !was_stopped {
+            self.load().map(|()| {
+                if !was_playing {
+                    self.playback.hold(true);
+                    self.model.playback = PlaybackState::Paused;
+                }
+            })
         } else {
             self.model.playback = PlaybackState::Stopped;
             Ok(())
+        };
+        if restored.is_ok() {
+            clear_music_session(&self.root);
         }
+        restored
     }
 
     /// Deletes an episode's audio (stopping it if it plays), or cancels its
@@ -316,6 +366,7 @@ impl Runtime {
     pub(crate) fn abandon_podcast_session_for_music(&mut self) {
         if self.current_episode().is_some() {
             self.podcasts.music = None;
+            clear_music_session(&self.root);
             self.podcasts.playing = None;
             self.ui.podcasts.state.current_episode = None;
         }
