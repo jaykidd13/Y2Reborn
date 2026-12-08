@@ -66,7 +66,7 @@ const MAX_OPML_FILES: usize = 100;
 const MAX_PODCAST_DIRECTORY_ENTRIES: usize = 1000;
 const MAX_SHOW_FILES: usize = 256;
 const MAX_SHOWS: usize = 200;
-const MAX_SHOW_INDEX_BYTES: u64 = 1024 * 1024;
+const MAX_SHOW_INDEX_BYTES: u64 = 512 * 1024;
 const MAX_FEEDS: usize = 200;
 const MIN_CARD_FREE_AFTER_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024;
 
