@@ -538,6 +538,7 @@ impl Ui {
     }
 
     pub(crate) fn select_row(&mut self, m: &mut AppModel, tracks: &[Track], key: &str) -> Effect {
+        if let Some(effect) = self.podcast_key(m, key) { return effect; }
         if key == "back" {
             Self::back(m);
             return Effect::None;
