@@ -61,9 +61,7 @@ Important caveats:
 
 ### NetSurf is more promising than a full browser shell
 
-The NetSurf repository has a dedicated framebuffer target (`make TARGET=framebuffer`). The frontend links `libnsfb`; its documentation describes Linux framebuffer surfaces and abstracted input devices. It is a single-surface frontend with no tabs and no resize, which is acceptable for a captive portal mini-browser.
-
-The current framebuffer frontend defaults to SDL, but its target defaults expose `NETSURF_FB_FRONTEND := linux` as a supported provider choice. The build must explicitly select the Linux framebuffer provider and the actual Y2 input device path. NetSurf's current common defaults enable curl, GIF, and Duktape JavaScript when dependencies are available.
+The NetSurf repository has a dedicated framebuffer target (`make TARGET=framebuffer`). The frontend links `libnsfb`. However, the current `netsurf-browser/libnsfb` source tree only builds RAM, SDL, XCB, VNC and Wayland surfaces. Its `src/surface/Makefile` has no Linux provider. The NetSurf `frontends/framebuffer/Makefile.defaults` comment still lists `linux`, but the default is SDL and the corresponding provider was removed upstream in commit `b2bb565402143c2b63d00ac8c89e3197ffe5354f` (2018-07-29) with message “remove broken surface handlers for ABLE and linux framebuffer interface”. The removed MIT-licensed `linux.c` also had a no-op input callback and unsafe mmap/munmap handling, so it cannot simply be restored. A repaired provider must validate fbdev geometry/stride/pixel format and implement evdev input; alternatively test SDL's fbcon backend, which would require adding SDL to the Y2 Buildroot image. Neither path is currently verified. NetSurf's framebuffer frontend itself remains a useful base, but a working output+input provider is the key blocker.
 
 ### Integration risks
 
