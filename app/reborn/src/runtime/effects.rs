@@ -181,6 +181,7 @@ impl Runtime {
             Effect::AddToQueue(index) => self.queue_songs(vec![index], false)?,
             Effect::AddToQueueCollection(members) => self.queue_songs(members, false)?,
             Effect::TogglePlayback => self.toggle()?,
+            Effect::NextTrack if self.next_podcast_episode()? => {},
             Effect::NextTrack | Effect::PreviousTrack => self.on_next_or_previous_track(&e)?,
             // A live station has nothing to seek in.
             Effect::Seek(_) if self.model.current().is_some_and(Track::is_radio) => {}
