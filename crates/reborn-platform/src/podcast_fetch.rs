@@ -5,12 +5,15 @@ use std::{
     fs::OpenOptions,
     io::{Read, Write},
     path::Path,
-    process::{Child, Command, Stdio},
+    process::{Command, Stdio},
     sync::mpsc::sync_channel,
     sync::atomic::{AtomicBool, Ordering},
     thread,
     time::Duration,
 };
+
+#[cfg(test)]
+use std::process::Child;
 
 /// Feeds larger than this are refused (long-running shows reach a few MB).
 pub const MAX_FEED_BYTES: u64 = 8 * 1024 * 1024;
