@@ -13,6 +13,7 @@ pub mod kernel_events;
 pub mod lastfm;
 mod native;
 pub mod playlists;
+pub mod podcast_fetch;
 pub mod power;
 pub mod radio;
 mod radiod;

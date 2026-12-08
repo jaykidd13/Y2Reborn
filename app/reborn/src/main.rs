@@ -14,6 +14,7 @@ mod meter;
 mod outputs;
 mod performance;
 mod playback;
+pub mod podcasts;
 mod playlists;
 mod runtime;
 mod scrobbling;
