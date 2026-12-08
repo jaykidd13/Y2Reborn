@@ -76,12 +76,18 @@ impl Runtime {
         // A station is never pre-opened for gapless playback: that would start
         // a second network transfer.
         // (`upcoming` leaves stations and Repeat One without a next song.)
-        let (queue, queue_entry_ids) = self.model.upcoming(UPCOMING);
+        let book_speed = self.model.book_part().map(|(book, _)| book.speed);
+        let podcast_speed = self.podcast_speed();
+        // A podcast is its own queue: music shuffle/repeat/gapless never add
+        // songs or replay the episode behind the podcast controller's back.
+        let (queue, queue_entry_ids) = if podcast_speed.is_some() {
+            (Vec::new(), Vec::new())
+        } else {
+            self.model.upcoming(UPCOMING)
+        };
         let eq = self.model.settings.active_eq();
         let loaded = (self.model.settings.replay_gain, eq.clone());
         let fade_in = dsp_rise_fades(self.loaded_dsp.as_ref(), &loaded);
-        let book_speed = self.model.book_part().map(|(book, _)| book.speed);
-        let podcast_speed = self.podcast_speed();
         let dsp = reborn_media::DspConfig {
             volume: self.sink_volume(),
             replay_gain: self.model.settings.replay_gain,
