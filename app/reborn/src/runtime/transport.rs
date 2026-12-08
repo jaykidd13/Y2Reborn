@@ -111,7 +111,7 @@ impl Runtime {
             self.model.position_ms,
             generation,
             dsp,
-            self.model.settings.gapless_enabled,
+            self.model.settings.gapless_enabled && podcast_speed.is_none(),
             self.log.correlation(),
             fade_in,
         );
