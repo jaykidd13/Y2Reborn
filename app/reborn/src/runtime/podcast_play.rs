@@ -457,10 +457,25 @@ impl Runtime {
         if !self.podcasts.loaded {
             self.podcasts.loaded = true;
             self.ui.podcasts.state = podcasts::load_state(&self.root);
-            // A process restart ends the active episode, but keeps its saved
-            // resume point and upcoming queue for an explicit user restart.
+            // A process restart ends the active episode. Restore the original
+            // music/audiobook session if the durable snapshot exists.
             if self.ui.podcasts.state.current_episode.take().is_some() {
                 self.ui.podcasts.dirty = true;
+                match load_music_session(&self.root) {
+                    Ok(Some(saved)) => {
+                        self.podcasts.music = Some(saved);
+                        if let Err(error) = self.restore_music() {
+                            self.ui.podcasts.problem = Some(format!("Couldn't restore the previous music queue: {error}"));
+                            self.log.emit(Level::Warn, "podcasts", "music_recovery_failed", &error, None, json!({}));
+                            self.podcasts.music = load_music_session(&self.root).ok().flatten();
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        self.ui.podcasts.problem = Some(format!("Saved music queue couldn't be read: {error}"));
+                        self.log.emit(Level::Warn, "podcasts", "music_snapshot_invalid", &error, None, json!({}));
+                    }
+                }
             }
         }
         self.ui.podcasts.now = unix_now();
