@@ -18,9 +18,13 @@ Y2Linux's platform network contract states:
 
 Source: [Y2Linux network/time contract](https://github.com/SchulzCode/Y2Linux/blob/9e9dc290b574b3184aee691956fcb998f0f2d1be/docs/architecture/platform-network-time-v1.md), source commit `9e9dc290b574b3184aee691956fcb998f0f2d1be`.
 
-The Y2 production Buildroot defconfig currently includes `wpa_supplicant`, D-Bus, libcurl, CA certificates, OpenSSL, libdrm, Mesa Lima, EGL/GLES and GBM. It does **not** list WPE WebKit, Cog, WebKitGTK, Qt WebEngine or Chromium packages. The current config's FFmpeg/network/media options also show a constrained, explicit package set rather than a desktop distribution.
+The Y2 production Buildroot defconfig currently includes `wpa_supplicant`, D-Bus, libcurl, CA certificates, OpenSSL, libdrm, Mesa Lima, EGL/GLES and GBM. It does **not** list WPE WebKit, Cog, WebKitGTK, Qt WebEngine or Chromium packages. The Y2Linux build inputs pin Buildroot **2026.08** and a Bootlin ARMv7 hard-float toolchain (GCC 15.3.0, glibc 2.44). The package list is therefore not a general desktop Linux browser environment.
 
-Source: [Y2 production defconfig](https://github.com/SchulzCode/Y2Linux/blob/main/buildroot/configs/y2_production_defconfig), blob `5bbe8281f763b004292d1d74c788e791319f65d9`. This is the current repository file, not proof that every installed release image has identical contents.
+Sources:
+- [Y2 production defconfig](https://github.com/SchulzCode/Y2Linux/blob/main/buildroot/configs/y2_production_defconfig), blob `5bbe8281f763b004292d1d74c788e791319f65d9`.
+- [Pinned Buildroot inputs](https://github.com/SchulzCode/Y2Linux/blob/main/buildroot/inputs.lock.json), blob `1533978ca50c407c4e9a0f256f27c739727036eb`.
+
+These are current repository files, not proof that every installed release image has identical contents.
 
 ### Best browser candidate to investigate
 
@@ -31,7 +35,7 @@ Sources:
 - [WPE build and platform documentation](https://wpewebkit.org/about/get-wpe.html)
 - [Cog Debian package description](https://packages.debian.org/en/trixie/web/cog)
 
-**Fit assessment: adapt/investigate, not approved for integration.** Y2 already has DRM/GBM/EGL/GLES and Lima, which makes the display path worth testing. However, WPE is a substantial browser engine, is not present in the current production defconfig, and must be evaluated for RAM/CPU, Buildroot integration, Mali-400/Lima support, JavaScript performance and TLS/certificate behavior. A small 480×360 screen does not make the browser engine itself small. Do not add it without a target cross-build and measured memory/runtime test.
+**Fit assessment: adapt/investigate, not approved for integration.** Y2 already has DRM/GBM/EGL/GLES and Lima, which makes the display path worth testing. However, WPE is a substantial browser engine, is not present in the current production defconfig, and must be evaluated for RAM/CPU, Buildroot integration, Mali-400/Lima support, JavaScript performance and TLS/certificate behavior. A small 480×360 screen does not make the browser engine itself small. Do not add it without a target cross-build and measured memory/runtime test. The exact WPE package/version available in the pinned Buildroot 2026.08 source has not yet been confirmed.
 
 The AOSP CaptivePortalLogin source is a useful **behavioral reference**, not a port candidate: it demonstrates a dedicated WebView, JavaScript, cookies, back navigation, captive-portal URL acquisition and automatic dismissal when the network validates. It depends on Android framework APIs and WebView.
 
@@ -82,9 +86,14 @@ Animated WebP and APNG are separate follow-up decisions. Although the FFmpeg dec
 The branch already contains a backend foundation: feed parsing/fetching, podcast-only speed state, queue state and OPML export. The remaining work is runtime playback integration and UI. Do not replace that foundation without a concrete defect.
 
 Candidate sources:
-- [podcast-tui](https://github.com/lqdev/podcast-tui): Rust, OPML, subscriptions, downloads, playlists, audio playback. Its terminal UI and dependency stack are a reference/adaptation candidate; inspect the model and workflow boundaries before porting.
+- [podcast-tui](https://github.com/lqdev/podcast-tui): MIT-licensed Rust podcast application. Its current `Cargo.toml` uses Ratatui 0.29, Crossterm, Tokio, Reqwest, Rodio, Feed-RS, Quick-XML, Image and ID3. It offers a lot of workflow reference but its terminal UI and Rodio playback stack are not a direct fit for the Y2 renderer and existing media engine. Selectively inspect state/workflow code; do not import its full dependency graph.
+- [OpenPod](https://github.com/schreck/openpod): Apache-2.0 Android application with an unusually close screen map (Recent, History, Downloads, Podcasts, episode list, mini-player/full player), OPML and per-episode resume. Its Kotlin/Compose/Android Media3, Room, Hilt and Coil stack is **reference only**, but its screen breakdown is a strong product/interaction reference.
 - [pdcst](https://heider.cc/pdcst/): Rust terminal player with a queue, resume state and pitch-corrected speed. Useful to investigate for isolated playback-state ideas; its keyboard-first terminal interface is not a direct fit for the Y2 wheel UI.
-- [OpenPod](https://github.com/schreck/openpod): useful workflow/UI reference, but its Kotlin/Compose/Android Media3 architecture is not a direct Rust/Y2Reborn port.
+
+Sources:
+- [podcast-tui Cargo manifest](https://github.com/lqdev/podcast-tui/blob/main/Cargo.toml), blob `b91f0a47388d1b211424cfd303929bfab714503b`.
+- [OpenPod architecture and screens](https://github.com/schreck/openpod).
+- [pdcst project](https://heider.cc/pdcst/).
 
 Recommendation: reuse the existing Y2Reborn screen/navigation/player components and selectively adapt small, license-compatible state/workflow code from a Rust candidate. Do not port an entire Ratatui or Android UI stack into the renderer.
 
