@@ -587,7 +587,7 @@ mod tests {
             .audio
             .insert(episode.url.clone(), vec![7; MIN_AUDIO_BYTES as usize]);
         let mut part = None;
-        download(&card, "Garden", GARDEN, &episode, &fetch, |p| {
+        download(&card, "Garden", GARDEN, &episode, &fetch, &AtomicBool::new(false), |p| {
             part = Some(p.to_owned())
         })
         .unwrap();
@@ -597,19 +597,46 @@ mod tests {
         assert!(!dir.join("0123456789abcdef.mp3.part").exists());
         // Already there: nothing is fetched again.
         fetch.asked.borrow_mut().clear();
-        download(&card, "Garden", GARDEN, &episode, &fetch, |_| {}).unwrap();
+        download(&card, "Garden", GARDEN, &episode, &fetch, &AtomicBool::new(false), |_| {}).unwrap();
         assert!(fetch.asked.borrow().is_empty());
         delete(&card, "Garden", &episode);
         assert!(!dir.join("0123456789abcdef.mp3").exists());
         // An error page instead of audio, and a failed transfer, leave nothing.
         fetch.audio.insert(episode.url.clone(), b"<html>".to_vec());
         assert_eq!(
-            download(&card, "Garden", GARDEN, &episode, &fetch, |_| {}).unwrap_err(),
+            download(&card, "Garden", GARDEN, &episode, &fetch, &AtomicBool::new(false), |_| {}).unwrap_err(),
             "The download was empty"
         );
         fetch.audio.clear();
-        assert!(download(&card, "Garden", GARDEN, &episode, &fetch, |_| {}).is_err());
+        assert!(download(&card, "Garden", GARDEN, &episode, &fetch, &AtomicBool::new(false), |_| {}).is_err());
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+        fs::remove_dir_all(card).unwrap();
+    }
+
+    #[test]
+    fn cancelled_download_removes_partial_file_and_never_publishes_audio() {
+        let card = card("cancel-download");
+        let episode = Episode {
+            id: "0123456789abcdef".into(),
+            url: "https://media.example.org/g1.mp3".into(),
+            ..Default::default()
+        };
+        let cancelled = AtomicBool::new(true);
+        let mut started = false;
+        let result = download(
+            &card,
+            "Garden",
+            GARDEN,
+            &episode,
+            &Fixture::default(),
+            &cancelled,
+            |_| started = true,
+        );
+        assert_eq!(result, Err("Download cancelled".into()));
+        assert!(started);
+        let dir = card.join(FOLDER).join("Garden");
+        assert!(!dir.join("0123456789abcdef.mp3.part").exists());
+        assert!(!dir.join("0123456789abcdef.mp3").exists());
         fs::remove_dir_all(card).unwrap();
     }
 
@@ -647,9 +674,9 @@ mod tests {
             .audio
             .insert(episode.url.clone(), vec![7; MIN_AUDIO_BYTES as usize]);
         fetch.asked.borrow_mut().clear();
-        assert!(download(&card, "Garden", GARDEN, &episode, &fetch, |_| {}).is_err());
+        assert!(download(&card, "Garden", GARDEN, &episode, &fetch, &AtomicBool::new(false), |_| {}).is_err());
         assert_eq!(*fetch.asked.borrow(), ["https://media.example.org/g1.mp3"]);
-        download(&card, "Garden", plain, &episode, &fetch, |_| {}).unwrap();
+        download(&card, "Garden", plain, &episode, &fetch, &AtomicBool::new(false), |_| {}).unwrap();
         assert!(card
             .join(FOLDER)
             .join("Garden")
