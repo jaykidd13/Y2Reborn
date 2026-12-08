@@ -274,8 +274,11 @@ impl Runtime {
             self.playback.stop(self.model.generation);
             let _ = self.restore_music();
         }
-        // A download in progress finishes in the background; its file is
-        // deleted when it arrives, as it is no longer wanted.
+        // Stop the active curl child (or mark a queued job cancelled) before
+        // removing its partial file and forgetting the episode.
+        if let Some(worker) = &self.podcasts.worker {
+            worker.cancel_download(id);
+        }
         let (card, v) = (self.podcasts.card.clone(), &mut self.ui.podcasts);
         if let (Some(card), Some((show, e))) = (card, v.find(id)) {
             podcasts::delete(&card, &show.folder, e);
@@ -525,6 +528,9 @@ impl Runtime {
                         if let (Some(card), Some((show, e))) = (current, v.find(&id)) {
                             podcasts::delete(&card, &show.folder, e);
                         }
+                    }
+                    Err(error) if error == "Download cancelled" => {
+                        self.podcasts.failed.remove(&id);
                     }
                     Err(error) => {
                         self.log.emit(
