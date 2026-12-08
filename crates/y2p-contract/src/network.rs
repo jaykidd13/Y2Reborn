@@ -54,7 +54,7 @@ pub struct Published {
 /// receive an untrusted redirect. This deliberately avoids userinfo, invalid
 /// authorities, backslashes and non-HTTP schemes without adding a dependency.
 fn safe_portal_url(url: &str) -> bool {
-    if url.len() > 2048 || url.chars().any(char::is_control) || url.contains('\\\\') {
+    if url.len() > 2048 || url.chars().any(char::is_control) || url.contains('\\') {
         return false;
     }
     let rest = url.strip_prefix("http://").or_else(|| url.strip_prefix("https://"));
