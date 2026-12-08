@@ -711,7 +711,8 @@ mod tests {
     #[test]
     fn rss_10_rdf_feeds_give_their_audio_episodes_and_metadata() {
         let xml = r#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
-          xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+          xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/"
+          xmlns:media="http://search.yahoo.com/mrss/">
           <channel rdf:about="https://example.org/feed">
             <title>RDF Podcast</title>
             <description>RSS 1.0 description</description>
