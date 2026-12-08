@@ -183,10 +183,8 @@ fn folder(card: &Path) -> Result<PathBuf, String> {
     }
     let marker = dir.join(MARKER);
     match fs::symlink_metadata(&marker) {
-        Ok(metadata) if metadata.file_type().is_symlink() => {
-            return Err("The Podcasts marker must not be a symbolic link".into());
-        }
-        Ok(_) => {}
+        Ok(metadata) if metadata.is_file() && !metadata.file_type().is_symlink() => {}
+        Ok(_) => return Err("The Podcasts marker must be a normal file".into()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             fs::write(
                 &marker,
