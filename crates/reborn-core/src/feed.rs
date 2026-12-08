@@ -263,23 +263,32 @@ struct RawEpisode {
     description: String,
 }
 
-/// Reads an RSS feed fetched from `feed`. Items without an audio enclosure
-/// are left out; the newest `MAX_EPISODES` are kept, newest first.
+/// Reads an RSS 2.0 or Atom feed fetched from `feed`. Entries without an
+/// audio/video enclosure are left out; the newest `MAX_EPISODES` are kept.
 pub fn parse_rss(feed: &str, xml: &str) -> Result<Show, String> {
     let mut raw: Vec<RawEpisode> = vec![];
     let root = tree(xml, |node| {
-        if node.name != "item" {
-            return true;
+        match node.name.as_str() {
+            "item" => {
+                if let Some(r) = item(feed, node) {
+                    raw.push(r);
+                }
+                false
+            }
+            "entry" => {
+                if let Some(r) = atom_item(feed, node) {
+                    raw.push(r);
+                }
+                false
+            }
+            _ => true,
         }
-        if let Some(r) = item(feed, node) {
-            raw.push(r);
-        }
-        false
     });
     let channel = root
         .child("rss")
         .and_then(|rss| rss.child("channel"))
         .or_else(|| root.child("channel"))
+        .or_else(|| root.child("feed"))
         .ok_or("This address is not a podcast feed")?;
     raw.sort_by_key(|r| std::cmp::Reverse(r.episode.published));
     let mut seen = std::collections::HashSet::new();
@@ -297,6 +306,11 @@ pub fn parse_rss(feed: &str, xml: &str) -> Result<Show, String> {
         .and_then(|i| i.attr("href"))
         .filter(|h| !h.is_empty())
         .or_else(|| {
+            ["logo", "icon"].iter()
+                .map(|name| channel.text_of(name))
+                .find(|url| !url.is_empty())
+        })
+        .or_else(|| {
             channel
                 .child("image")
                 .map(|i| i.text_of("url"))
@@ -305,10 +319,14 @@ pub fn parse_rss(feed: &str, xml: &str) -> Result<Show, String> {
         .unwrap_or("");
     let author = ["itunes:author", "author", "managingeditor"]
         .iter()
-        .map(|n| channel.text_of(n))
+        .map(|n| {
+            channel.child(n).map(|node| {
+                if node.text.trim().is_empty() { node.text_of("name") } else { node.text.trim() }
+            }).unwrap_or_else(|| channel.text_of(n))
+        })
         .find(|a| !a.is_empty())
         .unwrap_or("");
-    let about = ["description", "itunes:summary"]
+    let about = ["description", "itunes:summary", "subtitle", "tagline"]
         .iter()
         .map(|n| channel.text_of(n))
         .find(|a| !a.is_empty())
@@ -361,6 +379,45 @@ fn item(feed: &str, node: &Node) -> Option<RawEpisode> {
                 .attr("length")
                 .and_then(|l| l.parse().ok())
                 .unwrap_or(0),
+            mime,
+            description: String::new(),
+        },
+        description,
+    })
+}
+
+/// An Atom entry. Only enclosure links carrying audio/video media are episodes.
+fn atom_item(feed: &str, node: &Node) -> Option<RawEpisode> {
+    let enclosure = node.children.iter().find(|link| {
+        if link.name != "link" {
+            return false;
+        }
+        let rel = link.attr("rel").unwrap_or("alternate");
+        let mime = link.attr("type").unwrap_or("").to_ascii_lowercase();
+        rel == "enclosure"
+            && link.attr("href").is_some_and(|href| !href.is_empty())
+            && (mime.is_empty() || mime.starts_with("audio/") || mime.starts_with("video/"))
+    })?;
+    let url = enclosure.attr("href").filter(|url| !url.is_empty())?;
+    let mime = enclosure.attr("type").unwrap_or("").to_ascii_lowercase();
+    let guid = node.text_of("id");
+    let title = one_line(node.text_of("title"));
+    let description = ["content", "summary"]
+        .iter()
+        .map(|name| node.text_of(name))
+        .find(|text| !text.is_empty())
+        .unwrap_or("")
+        .to_owned();
+    Some(RawEpisode {
+        episode: Episode {
+            id: episode_id(feed, if guid.is_empty() { url } else { guid }),
+            title: if title.is_empty() { "Untitled episode".into() } else { title },
+            published: rfc822(node.text_of("published"))
+                .or_else(|| rfc822(node.text_of("updated")))
+                .unwrap_or(0),
+            duration_s: duration(node.text_of("itunes:duration")),
+            url: url.to_owned(),
+            length: enclosure.attr("length").and_then(|length| length.parse().ok()).unwrap_or(0),
             mime,
             description: String::new(),
         },
@@ -598,6 +655,47 @@ mod tests {
         assert_eq!(one.published, 1_759_231_800);
         assert_eq!((one.duration_s, one.length), (754, 0));
         assert_eq!(one.description, "Plain escaped HTML.");
+    }
+
+    #[test]
+    fn atom_feeds_give_the_show_and_its_audio_episodes_newest_first() {
+        let xml = r#"<feed xmlns="http://www.w3.org/2005/Atom">
+          <title>Example Atom Show</title>
+          <subtitle>Weekly field notes</subtitle>
+          <id>https://example.org/podcast</id>
+          <updated>2025-10-08T08:00:00Z</updated>
+          <author><name>Atom Author</name><email>author@example.org</email></author>
+          <logo>https://example.org/cover.jpg</logo>
+          <entry>
+            <title>Second episode</title><id>tag:example.org,2025:2</id>
+            <published>2025-10-08T08:00:00Z</published>
+            <link rel="alternate" href="https://example.org/episode/2"/>
+            <link rel="enclosure" type="audio/mpeg" length="12345" href="https://cdn.example.org/2.mp3"/>
+            <summary><![CDATA[<p>Second description.</p>]]></summary>
+          </entry>
+          <entry>
+            <title>First episode</title><id>tag:example.org,2025:1</id>
+            <updated>2025-10-01T08:00:00Z</updated>
+            <link rel="enclosure" type="audio/mp4" href="https://cdn.example.org/1.m4a"/>
+          </entry>
+          <entry>
+            <title>Web article, not an episode</title>
+            <link rel="alternate" type="text/html" href="https://example.org/article"/>
+          </entry>
+        </feed>"#;
+        let show = parse_rss(FEED, xml).unwrap();
+        assert_eq!(show.title, "Example Atom Show");
+        assert_eq!(show.author, "Atom Author");
+        assert_eq!(show.image, "https://example.org/cover.jpg");
+        assert_eq!(show.description, "Weekly field notes");
+        assert_eq!(show.episodes.len(), 2);
+        assert_eq!(show.episodes[0].title, "Second episode");
+        assert_eq!(show.episodes[0].id, episode_id(FEED, "tag:example.org,2025:2"));
+        assert_eq!(show.episodes[0].published, 1_759_910_400);
+        assert_eq!(show.episodes[0].length, 12_345);
+        assert_eq!(show.episodes[0].mime, "audio/mpeg");
+        assert_eq!(show.episodes[0].description, "Second description.");
+        assert_eq!(show.episodes[1].url, "https://cdn.example.org/1.m4a");
     }
 
     #[test]
