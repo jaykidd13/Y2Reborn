@@ -1721,6 +1721,8 @@ pub enum Effect {
     PlayBook(String, BookStart),
     /// Read the podcast feeds from the SD card.
     PodcastRefresh,
+    /// Export the current subscriptions as a portable OPML file on the SD card.
+    PodcastExport,
     /// Start the next waiting podcast download.
     PodcastDownload,
     /// Play a downloaded podcast episode without using the music queue.

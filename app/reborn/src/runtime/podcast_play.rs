@@ -172,6 +172,28 @@ impl Runtime {
         }
     }
 
+    /// Export the current subscriptions to a portable OPML file on the SD card.
+    pub(crate) fn podcast_export(&mut self) {
+        let Some(card) = self.podcast_card() else {
+            self.ui.flash("Insert the SD card with your podcasts");
+            return;
+        };
+        match crate::podcast_export::export_opml(&card) {
+            Ok(_) => self.ui.flash("Subscriptions exported to Podcasts/Subscriptions.opml"),
+            Err(error) => {
+                self.log.emit(
+                    Level::Warn,
+                    "podcasts",
+                    "opml_export_failed",
+                    &error,
+                    None,
+                    json!({}),
+                );
+                self.ui.flash("Couldn't export subscriptions; check the SD card");
+            }
+        }
+    }
+
     /// Starts the next waiting download, when on Wi-Fi and none runs.
     pub(crate) fn podcast_next_download(&mut self) {
         if self.podcasts.download.is_some() || !self.podcast_online() {
