@@ -251,6 +251,13 @@ impl Runtime {
             self.podcasts.music = Some(saved);
         }
         self.ui.podcasts.state.start_episode(id);
+        // Commit the recovery marker before replacing the current music track.
+        if let Err(error) = podcasts::save_state(&self.root, &self.ui.podcasts.state) {
+            self.ui.podcasts.state.current_episode = None;
+            return Err(error);
+        }
+        self.ui.podcasts.dirty = false;
+        self.podcasts.saved = Instant::now();
         self.model.book = None;
         self.model.replace_queue(vec![track], 0)?;
         self.model.position_ms = position;
@@ -278,6 +285,8 @@ impl Runtime {
             self.model.invalidate();
             self.podcasts.playing = None;
             self.ui.podcasts.state.current_episode = None;
+            self.ui.podcasts.dirty = true;
+            self.ui.podcasts.dirty = true;
             self.dirty.mark_both();
             self.checkpoint();
             clear_music_session(&self.root);
@@ -297,6 +306,7 @@ impl Runtime {
         self.model.invalidate();
         self.podcasts.playing = None;
         self.ui.podcasts.state.current_episode = None;
+        self.ui.podcasts.dirty = true;
         self.dirty.mark_both();
         self.checkpoint();
         let restored = if self.model.current().is_some() && !was_stopped {
@@ -476,6 +486,10 @@ impl Runtime {
                         self.log.emit(Level::Warn, "podcasts", "music_snapshot_invalid", &error, None, json!({}));
                     }
                 }
+            } else {
+                // A snapshot without an interrupted-podcast marker is from a
+                // crash before the temporary queue was installed.
+                clear_music_session(&self.root);
             }
         }
         self.ui.podcasts.now = unix_now();
