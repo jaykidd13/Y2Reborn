@@ -276,6 +276,23 @@ impl Runtime {
         self.ui.podcasts.find(id).map(|_| id.to_owned())
     }
 
+    /// A normal music/book selection supersedes the temporary podcast session.
+    pub(crate) fn abandon_podcast_session_for_music(&mut self) {
+        if self.current_episode().is_some() {
+            self.podcasts.music = None;
+            self.podcasts.playing = None;
+            self.ui.podcasts.state.current_episode = None;
+        }
+    }
+
+    /// Previous on a podcast restarts the current episode from the beginning.
+    pub(crate) fn previous_podcast_episode(&mut self) -> Result<bool, String> {
+        if self.current_episode().is_none() { return Ok(false); }
+        self.model.position_ms = 0;
+        self.load()?;
+        Ok(true)
+    }
+
     /// Skip to the next podcast episode, or return to the saved music session.
     pub(crate) fn next_podcast_episode(&mut self) -> Result<bool, String> {
         if self.current_episode().is_none() { return Ok(false); }
