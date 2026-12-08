@@ -251,6 +251,17 @@ impl Runtime {
         self.ui.podcasts.find(id).map(|_| id.to_owned())
     }
 
+    /// Skip to the next podcast episode, or return to the saved music session.
+    pub(crate) fn next_podcast_episode(&mut self) -> Result<bool, String> {
+        if self.current_episode().is_none() { return Ok(false); }
+        if let Some(next) = self.ui.podcasts.state.advance_queue() {
+            self.play_episode(&next)?;
+        } else {
+            self.restore_music()?;
+        }
+        Ok(true)
+    }
+
     /// The current episode played to its end.
     pub(crate) fn episode_ended(&mut self) -> bool {
         let Some(id) = self.current_episode() else { return false; };
