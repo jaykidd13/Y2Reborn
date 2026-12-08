@@ -179,6 +179,25 @@ mod tests {
     }
 
     #[test]
+    fn rejects_animations_over_the_frame_count_limit() {
+        use oxideav_gif::{builder::AnimationBuilder, DisposalMethod, Rgb};
+
+        let mut builder = AnimationBuilder::new(1, 1, vec![Rgb::new(0, 0, 0)]);
+        for _ in 0..=MAX_GIF_FRAMES {
+            builder = builder
+                .add_full_frame(vec![0], 1, DisposalMethod::None)
+                .expect("append bounded test frame");
+        }
+        let bytes = builder.build().expect("build oversized animation").to_bytes().expect("encode animation");
+
+        let error = match GifAnimation::from_bytes(&bytes) {
+            Err(error) => error,
+            Ok(_) => panic!("animation over the frame limit was accepted"),
+        };
+        assert!(error.contains("max_frames"));
+    }
+
+    #[test]
     fn rejects_dimensions_outside_the_y2_display_budget() {
         let width = MAX_GIF_WIDTH + 1;
         let height = 1;
