@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "name": "Moss Circuit",
+  "author": "Y2 Customization Shop",
+  "version": "1.0.0",
+  "description": "Dark forest green with a fresh electronic green accent.",
+  "palette": {
+    "bg": "#0B1712",
+    "text": "#F1F8F2",
+    "muted": "#B6D0BE",
+    "dim": "#89A995",
+    "accent": "#76E0A1",
+    "sheet": "#13271C",
+    "track": "#294735"
+  }
+}
