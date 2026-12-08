@@ -200,6 +200,26 @@ mod portal_tests {
     }
 
     #[test]
+    fn portal_rejects_oversized_urls_and_invalid_authorities() {
+        let mut urls = vec![
+            "http://login.example:65536/".to_owned(),
+            "http://[not-ipv6]/".to_owned(),
+            "http://example.com:/".to_owned(),
+            "http://example.com\\t.evil/".to_owned(),
+        ];
+        urls.push(format!("http://login.example/{}", "x".repeat(2049)));
+
+        for url in urls {
+            let record: Published = serde_json::from_value(serde_json::json!({
+                "http_probe_state": "redirected", "portal_detected": true,
+                "portal_url": url, "http_probe_monotonic_s": 100.0,
+                "http_probe_association_id": "peer-a", "http_probe_ip": "192.0.2.10"
+            })).unwrap();
+            assert_eq!(record.portal_url_for(101.0, "peer-a", "192.0.2.10"), None);
+        }
+    }
+
+    #[test]
     fn old_platform_records_remain_valid_without_portal_fields() {
         let record: Published = serde_json::from_value(serde_json::json!({
             "schema": 1, "boot_id": "boot-a", "monotonic_s": 100.0,
