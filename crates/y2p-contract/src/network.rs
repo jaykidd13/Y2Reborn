@@ -161,6 +161,16 @@ mod portal_tests {
     }
 
     #[test]
+    fn portal_accepts_local_ipv6_authority_with_valid_port() {
+        let record: Published = serde_json::from_value(serde_json::json!({
+            "http_probe_state": "redirected", "portal_detected": true,
+            "portal_url": "http://[::1]:8080/login", "http_probe_monotonic_s": 100.0,
+            "http_probe_association_id": "peer-a", "http_probe_ip": "192.0.2.10"
+        })).unwrap();
+        assert_eq!(record.portal_url_for(101.0, "peer-a", "192.0.2.10"), Some("http://[::1]:8080/login"));
+    }
+
+    #[test]
     fn portal_rejects_non_redirects_and_untrusted_urls() {
         for state in ["unknown", "failed", "clear", "unexpected"] {
             let record: Published = serde_json::from_value(serde_json::json!({
