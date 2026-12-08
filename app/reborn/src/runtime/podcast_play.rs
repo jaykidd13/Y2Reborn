@@ -359,18 +359,15 @@ impl Runtime {
             self.model.playback,
             PlaybackState::Playing | PlaybackState::Buffering
         );
-        if v.dirty && (!playing || self.podcasts.saved.elapsed() >= SAVE_EVERY) {
-            let saved = serde_json::to_vec(&v.state)
-                .map_err(|e| e.to_string())
-                .and_then(|bytes| {
-                    reborn_core::atomic_write(&podcasts::state_path(&self.root), &bytes)
-                        .map_err(|e| e.to_string())
-                });
-            if let Err(e) = saved {
-                self.log
-                    .emit(Level::Warn, "podcasts", "save_failed", &e, None, json!({}));
+        let save_interval = if playing { SAVE_EVERY } else { Duration::from_secs(1) };
+        if v.dirty && self.podcasts.saved.elapsed() >= save_interval {
+            match podcasts::save_state(&self.root, &v.state) {
+                Ok(()) => v.dirty = false,
+                Err(error) => {
+                    self.log.emit(Level::Warn, "podcasts", "save_failed", &error, None, json!({}));
+                    // Keep the dirty flag; retry after a bounded delay rather than losing progress.
+                }
             }
-            v.dirty = false;
             self.podcasts.saved = Instant::now();
         }
     }
