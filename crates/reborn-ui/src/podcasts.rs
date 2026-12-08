@@ -148,12 +148,17 @@ pub(crate) fn page(ui: &Ui, m: &AppModel) -> Page {
             rows: page_rows(&episode_page(v, &m.navigation.filter)),
             ..Default::default()
         },
-        _ => list_page(ui),
+        Screen::PodcastSubscriptions => subscriptions_page(ui),
+        Screen::PodcastRecent => episode_list(v, |id| true, |a, b| b.published.cmp(&a.published)),
+        Screen::PodcastDownloads => episode_list(v, |id| v.is_on_card(id) || v.state.wanted.contains(&id.to_owned()), |a, b| b.published.cmp(&a.published)),
+        Screen::PodcastHistory => episode_list(v, |id| v.state.listening(id).played || v.state.listening(id).position_ms > 0, |a, b| b.published.cmp(&a.published)),
+        Screen::PodcastQueue => queue_page(v),
+        _ => home_page(ui),
     }
 }
 
 /// Home > Podcasts: Check for New Episodes, then the shows.
-fn list_page(ui: &Ui) -> Page {
+fn subscriptions_page(ui: &Ui) -> Page {
     let v = &ui.podcasts;
     if !v.card {
         return Page {
@@ -192,6 +197,35 @@ fn list_page(ui: &Ui) -> Page {
         rows,
         ..Default::default()
     }
+}
+
+/// Podcast landing page: recent, subscriptions, downloads, history and the independent queue.
+fn home_page(ui: &Ui) -> Page {
+    let v = &ui.podcasts;
+    if !v.card {
+        return Page { hero: Some(Hero { title: "No SD card".into(), body: "Podcasts are kept on the SD card. Insert it to see your shows.".into() }), ..Default::default() };
+    }
+    Page { rows: vec![
+        Item::new("Recent Episodes", "pod_recent").with_kind(RowKind::Chevron),
+        Item::new("Subscriptions", "pod_subscriptions").with_secondary(format!("{} shows", v.shows.len())).with_kind(RowKind::Chevron),
+        Item::new("Downloads", "pod_downloads").with_secondary(format!("{} on the player", v.on_card.len())).with_kind(RowKind::Chevron),
+        Item::new("History", "pod_history").with_kind(RowKind::Chevron),
+        Item::new("Up Next", "pod_queue").with_secondary(format!("{} queued", v.state.queue.len())).with_kind(RowKind::Chevron),
+        Item::new("Check for New Episodes", "pod_refresh").with_secondary(v.checked_text(online(ui))),
+    ], ..Default::default() }
+}
+
+fn episode_list<F, C>(v: &PodcastsView, include: F, compare: C) -> Page
+where F: Fn(&str) -> bool, C: Fn(&Episode, &Episode) -> std::cmp::Ordering {
+    let mut episodes: Vec<(&Show, &Episode)> = v.shows.iter().flat_map(|show| show.episodes.iter().map(move |e| (show, e))).filter(|(_, e)| include(&e.id)).collect();
+    episodes.sort_by(|(_, a), (_, b)| compare(a, b));
+    let rows = episodes.into_iter().map(|(show, e)| Item::new(&e.title, format!("pod_ep:{}", e.id)).with_secondary(format!("{} · {}", show.title, v.episode_detail(e)))).collect();
+    Page { rows, hero: None, ..Default::default() }
+}
+
+fn queue_page(v: &PodcastsView) -> Page {
+    let rows = v.state.queue.iter().filter_map(|id| v.find(id).map(|(_, e)| Item::new(&e.title, format!("pod_ep:{id}")).with_secondary("Up Next · Select to view"))).collect();
+    Page { rows, hero: (v.state.queue.is_empty()).then(|| Hero { title: "Queue is empty".into(), body: "Open an episode and choose Play Next or Add to Queue.".into() }), ..Default::default() }
 }
 
 /// A show's episodes, newest first.
@@ -270,6 +304,7 @@ pub(crate) fn episode_page(v: &PodcastsView, id: &str) -> Vec<Block> {
             actions.push(Item::new("Mark played", format!("pod_played:{id}")));
         }
         actions.push(Item::new("Delete", format!("pod_delete:{id}")));
+        // Queue actions live in their own row to keep the 480px pill layout readable.
     } else if v.state.wanted.iter().any(|w| w == id) {
         let label = match v.download_progress(id) {
             Some(Some(part)) => format!("Downloading {}%", (part * 100.) as u32),
@@ -284,8 +319,14 @@ pub(crate) fn episode_page(v: &PodcastsView, id: &str) -> Vec<Block> {
     let mut blocks = vec![
         Block::Header,
         Block::Actions(actions),
-        Block::Heading("About this episode".into()),
     ];
+    if v.is_on_card(id) {
+        blocks.push(Block::Actions(vec![
+            Item::new("Play Next", format!("pod_enqueue_next:{id}")),
+            Item::new("Add to Queue", format!("pod_enqueue:{id}")),
+        ]));
+    }
+    blocks.push(Block::Heading("About this episode".into()));
     if e.description.is_empty() {
         blocks.push(Block::Note("No description".into()));
     } else {
@@ -326,6 +367,14 @@ impl Ui {
                 Effect::None
             }
             "pod_refresh" => Effect::PodcastRefresh,
+            "pod_subscriptions" => { Self::go(m, Screen::PodcastSubscriptions, ""); Effect::None }
+            "pod_recent" => { Self::go(m, Screen::PodcastRecent, ""); Effect::None }
+            "pod_downloads" => { Self::go(m, Screen::PodcastDownloads, ""); Effect::None }
+            "pod_history" => { Self::go(m, Screen::PodcastHistory, ""); Effect::None }
+            "pod_queue" => { Self::go(m, Screen::PodcastQueue, ""); Effect::None }
+            "pod_enqueue_next" => { if v.state.enqueue(arg, true) { v.dirty = true; self.flash("Added to Up Next"); } Effect::None }
+            "pod_enqueue" => { if v.state.enqueue(arg, false) { v.dirty = true; self.flash("Added to queue"); } Effect::None }
+            "pod_queue_remove" => { v.state.remove_from_queue(arg); v.dirty = true; Effect::None }
             "pod_show" => {
                 Self::go(m, Screen::PodcastShow, arg);
                 Effect::None
