@@ -80,6 +80,8 @@ impl Runtime {
         let eq = self.model.settings.active_eq();
         let loaded = (self.model.settings.replay_gain, eq.clone());
         let fade_in = dsp_rise_fades(self.loaded_dsp.as_ref(), &loaded);
+        let book_speed = self.model.book_part().map(|(book, _)| book.speed);
+        let podcast_speed = self.podcast_speed();
         let dsp = reborn_media::DspConfig {
             volume: self.sink_volume(),
             replay_gain: self.model.settings.replay_gain,
@@ -87,13 +89,13 @@ impl Runtime {
             preamp_db: eq.as_ref().map_or(0.0, |(preamp, _)| *preamp),
             eq_bands: eq.map(|(_, bands)| bands).unwrap_or_default(),
             // A book's parts follow each other without a crossfade.
-            crossfade_ms: if self.model.book_part().is_some() {
+            crossfade_ms: if book_speed.is_some() || podcast_speed.is_some() {
                 0
             } else {
                 self.model.settings.crossfade_ms
             },
-            // A book's own speed; music always plays at its own.
-            speed: self.model.book_part().map_or(1.0, |(book, _)| book.speed),
+            // Audiobooks and podcasts use independent, pitch-preserving tempo; music stays normal.
+            speed: book_speed.or(podcast_speed).unwrap_or(1.0),
         };
         let request_parts = (
             track,
