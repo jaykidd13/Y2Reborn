@@ -19,7 +19,7 @@
 | Podcast | Existing `samanz/Y2Reborn` podcast implementation | MIT (previously reviewed) | Closest architecture; already selectively ported | Continue; audit against current runtime |
 | Podcast UI | [OpenPod](https://github.com/schreck/openpod) | Apache-2.0 | Recent, subscriptions, downloads, history, queue, mini-player, OPML and resume flows | Behavior/reference source; Kotlin/Compose is not directly portable |
 | Podcast behavior | [AntennaPod](https://github.com/AntennaPod/AntennaPod) | GPL-3.0 | Mature RSS/Atom, OPML, playback, download and queue semantics | Reference only unless copyleft adoption is intentional |
-| GIF | [oxideav-gif](https://github.com/OxideAV/oxideav-gif) | MIT | Pure Rust; no required framework dependency with `default-features = false`; compositing, transparency, disposal, timing, looping; lazy `Playback::frames` iterator | **Preferred proof-of-concept candidate** |
+| GIF | [oxideav-gif](https://github.com/OxideAV/oxideav-gif) | MIT in Cargo.toml and LICENSE; README currently says Apache-2.0 | Pure Rust; no required framework dependency with `default-features = false`; compositing, transparency, disposal, timing, looping; lazy `Playback::frames` iterator | **Preferred proof-of-concept candidate; resolve upstream license discrepancy before shipping** |
 | GIF | [fabric_gif](https://docs.rs/fabric_gif/latest/fabric_gif/) | MIT OR Apache-2.0 | No dependencies; composited frames, disposal, transparency, loop metadata, explicit limit API | Strong fallback; `decode_frames` returns all frames and must use strict limits |
 | GIF | [gif](https://docs.rs/gif/latest/gif/) | MIT OR Apache-2.0 | Small, streaming frame decoder | Lower-level fallback; Reborn must own composition/disposal/timing |
 | GIF | [zengif](https://github.com/imazen/zengif) | Mixed by feature | Bounded, cancellable streaming design | Do not enable defaults: default features include AGPL-3.0-or-later code |
@@ -40,7 +40,7 @@
 
 ### Preferred decoder proof
 
-`oxideav-gif` 0.0.16 is MIT, pure Rust, and its standalone API can be used with `default-features = false` to avoid `oxideav-core`. Its `Playback::frames` iterator lazily composites one frame at a time, including GIF disposal behavior, and `looping_frames` respects the NETSCAPE loop count. This avoids the eager all-frame memory cost of a basic `decode_all` path.
+`oxideav-gif` 0.0.16 is pure Rust, and its standalone API can be used with `default-features = false` to avoid `oxideav-core`. Its Cargo.toml and LICENSE say MIT, but the README currently says Apache-2.0; obtain upstream clarification before distributing the dependency. Its `Playback::frames` iterator lazily composites one frame at a time, including GIF disposal behavior, and `looping_frames` respects the NETSCAPE loop count. This avoids the eager all-frame memory cost of a basic `decode_all` path.
 
 Important caveats:
 - Its `DecodeOptions` defaults allow 1 GiB of decoded buffers and no dimension/pixel/frame cap. Those defaults are unacceptable for the Y2.
