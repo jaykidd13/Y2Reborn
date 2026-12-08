@@ -8,6 +8,7 @@ license.workspace = true
 libc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+oxideav-gif = { version = "=0.0.16", default-features = false }
 reborn-core = { path = "../reborn-core" }
 reborn-observability = { path = "../reborn-observability" }
 

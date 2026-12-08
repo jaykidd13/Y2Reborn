@@ -1,4 +1,5 @@
 mod loader;
+pub mod gif;
 mod native;
 mod video;
 pub use native::{
@@ -8,3 +9,4 @@ pub use native::{
     Metadata, OutputSpec, Pcm,
 };
 pub use video::{video_thumbnail, Picture, Video, VideoInfo};
+pub use gif::{GifAnimation, MAX_GIF_DECODED_BYTES, MAX_GIF_FILE_BYTES, MAX_GIF_FRAMES, MAX_GIF_HEIGHT, MAX_GIF_WIDTH};
