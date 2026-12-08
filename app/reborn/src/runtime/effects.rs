@@ -114,6 +114,16 @@ impl Runtime {
         self.with_model_action(|runtime| runtime.effect_inner(e))
     }
     pub(crate) fn effect_inner(&mut self, e: Effect) -> Result<(), String> {
+        if matches!(&e,
+            Effect::Play(_)
+                | Effect::PlayShuffled(_)
+                | Effect::PlayCollection { .. }
+                | Effect::PlayQueue(_)
+                | Effect::PlayNow(_)
+                | Effect::PlayBook(_, _)
+        ) {
+            self.abandon_podcast_session_for_music();
+        }
         if self.sleep_prepared && !matches!(e, Effect::None) {
             return Err("sleep_operation_in_progress".into());
         }
@@ -182,6 +192,7 @@ impl Runtime {
             Effect::AddToQueueCollection(members) => self.queue_songs(members, false)?,
             Effect::TogglePlayback => self.toggle()?,
             Effect::NextTrack if self.next_podcast_episode()? => {},
+            Effect::PreviousTrack if self.previous_podcast_episode()? => {},
             Effect::NextTrack | Effect::PreviousTrack => self.on_next_or_previous_track(&e)?,
             // A live station has nothing to seek in.
             Effect::Seek(_) if self.model.current().is_some_and(Track::is_radio) => {}
