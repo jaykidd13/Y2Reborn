@@ -202,6 +202,9 @@ impl Runtime {
 
     /// Plays a downloaded episode from where listening left off.
     pub(crate) fn play_episode(&mut self, id: &str) -> Result<(), String> {
+        if !reborn_core::podcasts::valid_episode_id(id) {
+            return Err("Invalid podcast episode ID".into());
+        }
         let card = self.podcasts.card.clone().ok_or("Insert the SD card")?;
         let source = self
             .model
@@ -213,10 +216,15 @@ impl Runtime {
         let v = &self.ui.podcasts;
         let (show, e) = v.find(id).ok_or("That episode is no longer on the card")?;
         let file = e.file_name();
-        let path = card.join(FOLDER).join(&show.folder).join(&file);
-        let size = fs::metadata(&path)
-            .map_err(|_| "That episode is missing from the card")?
-            .len();
+        let show_dir = podcasts::existing_show_directory(&card, &show.folder)
+            .ok_or("That podcast show folder is unavailable")?;
+        let path = show_dir.join(&file);
+        let metadata = fs::symlink_metadata(&path)
+            .map_err(|_| "That episode is missing from the card")?;
+        if !metadata.is_file() || metadata.file_type().is_symlink() {
+            return Err("That episode isn't a normal file on the card".into());
+        }
+        let size = metadata.len();
         let track = Track {
             id: episode_track_id(id),
             source_id: source,
