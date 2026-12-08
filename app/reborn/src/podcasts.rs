@@ -65,7 +65,8 @@ const MAX_OPML_BYTES: u64 = 1024 * 1024;
 const MAX_OPML_FILES: usize = 100;
 const MAX_PODCAST_DIRECTORY_ENTRIES: usize = 1000;
 const MAX_SHOW_FILES: usize = 256;
-const MAX_SHOW_INDEX_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_SHOWS: usize = 200;
+const MAX_SHOW_INDEX_BYTES: u64 = 1024 * 1024;
 const MAX_FEEDS: usize = 200;
 
 /// Read only a regular file within its size budget; symlinks are not trusted
@@ -142,6 +143,9 @@ pub fn read_card(card: &Path) -> Card {
         .flatten()
         .take(MAX_PODCAST_DIRECTORY_ENTRIES)
     {
+        if shows.len() >= MAX_SHOWS {
+            break;
+        }
         if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             continue;
         }
