@@ -391,7 +391,7 @@ impl Ui {
                 if v.state.set_speed_percent(next) { v.dirty = true; }
                 Effect::SetPodcastSpeed(v.state.speed_percent)
             }
-            "pod_speed_current" => Effect::None
+            "pod_speed_current" => Effect::None,
             "pod_show" => {
                 Self::go(m, Screen::PodcastShow, arg);
                 Effect::None
