@@ -209,6 +209,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxideav-gif"
+version = "0.0.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "19158a901a7dfce6e77fb520d15760fc9615308c53ec8e8c683d129d13555565"
+
+[[package]]
 name = "pkg-config"
 version = "0.3.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -312,6 +318,7 @@ version = "1.0.0-beta.9.3.58"
 dependencies = [
  "cc",
  "libc",
+ "oxideav-gif",
  "pkg-config",
  "reborn-core",
  "reborn-observability",
