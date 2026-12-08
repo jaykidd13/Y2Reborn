@@ -147,11 +147,11 @@ mod tests {
 
         let first = frames.next().unwrap().unwrap();
         assert_eq!(first.delay, std::time::Duration::from_millis(70));
-        assert_eq!(first.canvas.pixels, [255, 0, 0, 255].repeat(4));
+        assert_eq!(first.canvas.pixels, [255u8, 0, 0, 255].repeat(4));
 
         let second = frames.next().unwrap().unwrap();
         assert_eq!(second.delay, std::time::Duration::from_millis(130));
-        assert_eq!(second.canvas.pixels, [0, 255, 0, 255].repeat(4));
+        assert_eq!(second.canvas.pixels, [0u8, 255, 0, 255].repeat(4));
         assert!(frames.next().is_none());
     }
 
