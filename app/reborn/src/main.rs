@@ -15,6 +15,7 @@ mod outputs;
 mod performance;
 mod playback;
 pub mod podcasts;
+pub mod podcast_export;
 mod playlists;
 mod runtime;
 mod scrobbling;
