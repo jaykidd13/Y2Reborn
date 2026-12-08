@@ -304,9 +304,6 @@ pub(crate) fn episode_page(v: &PodcastsView, id: &str) -> Vec<Block> {
             actions.push(Item::new("Mark played", format!("pod_played:{id}")));
         }
         actions.push(Item::new("Delete", format!("pod_delete:{id}")));
-        if v.state.queue.iter().any(|queued| queued == id) {
-            actions.push(Item::new("Remove from Up Next", format!("pod_queue_remove:{id}")));
-        }
         // Queue actions live in their own row to keep the 480px pill layout readable.
     } else if v.state.wanted.iter().any(|w| w == id) {
         let label = match v.download_progress(id) {
@@ -324,10 +321,15 @@ pub(crate) fn episode_page(v: &PodcastsView, id: &str) -> Vec<Block> {
         Block::Actions(actions),
     ];
     if v.is_on_card(id) {
-        blocks.push(Block::Actions(vec![
-            Item::new("Play Next", format!("pod_enqueue_next:{id}")),
-            Item::new("Add to Queue", format!("pod_enqueue:{id}")),
-        ]));
+        let queue_actions = if v.state.queue.iter().any(|queued| queued == id) {
+            vec![Item::new("Remove from Up Next", format!("pod_queue_remove:{id}"))]
+        } else {
+            vec![
+                Item::new("Play Next", format!("pod_enqueue_next:{id}")),
+                Item::new("Add to Queue", format!("pod_enqueue:{id}")),
+            ]
+        };
+        blocks.push(Block::Actions(queue_actions));
     }
     blocks.push(Block::Heading("About this episode".into()));
     if e.description.is_empty() {
