@@ -137,6 +137,26 @@ mod tests {
         assert!(!dest.exists());
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn cancellation_kills_a_running_child_process() {
+        use std::sync::Arc;
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let trigger = Arc::clone(&cancelled);
+        let mut child = Command::new("sh")
+            .args(["-c", "sleep 5"])
+            .spawn()
+            .unwrap();
+        let setter = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(150));
+            trigger.store(true, Ordering::Release);
+        });
+        let result = wait_or_cancel(&mut child, &cancelled);
+        setter.join().unwrap();
+        assert_eq!(result.unwrap_err(), "Download cancelled");
+        assert!(child.try_wait().unwrap().is_some());
+    }
+
     #[test]
     fn only_web_addresses_reach_curl() {
         assert!(feed("--output=/etc/x", true).is_err());
