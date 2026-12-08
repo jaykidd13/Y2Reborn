@@ -18,7 +18,7 @@ pub mod platform;
 pub mod play_stats;
 pub mod feed;
 pub mod podcasts;
-mod podcast_text;
+pub mod podcast_text;
 pub mod playlist;
 pub mod queue;
 mod radio;
