@@ -140,6 +140,9 @@ impl Runtime {
 
     /// Ask the reader for the chapter marks of `book`'s files not read yet.
     pub(crate) fn request_chapters(&mut self, book: &Book) {
+        let Some(reader) = &self.chapter_reader else {
+            return;
+        };
         let library = &self.model.library;
         let paths: Vec<PathBuf> = book
             .parts
@@ -148,9 +151,7 @@ impl Runtime {
             .filter(|p| !library.chapters.contains_key(p))
             .filter(|p| self.chapters_asked.insert(p.clone()))
             .collect();
-        if let Some(reader) = &self.chapter_reader {
-            reader.want(paths);
-        }
+        reader.want(paths);
     }
 
     /// Take the chapter marks read meanwhile; the playing book's chapters
@@ -316,8 +317,8 @@ pub fn save_shelf(path: &Path, shelf: &Shelf) -> Result<(), String> {
     reborn_core::atomic_write(path, &bytes).map_err(|e| e.to_string())
 }
 
-/// Reads chapter marks off the UI thread; a file that cannot be read has
-/// none (and is not asked for again by the caller).
+/// Reads chapter marks off the UI thread. Failed reads remain errors so the
+/// caller can retry instead of caching a false empty chapter list.
 pub struct ChapterReader {
     requests: Sender<Vec<PathBuf>>,
     pub results: Receiver<(PathBuf, Result<Vec<ChapterMark>, String>)>,
