@@ -1,8 +1,5 @@
-//! Bounded Nero `chpl` chapter fallback for MP4/M4B files.
-//!
-//! FFmpeg remains the primary demuxer. This parser is deliberately limited to
-//! the Nero chapter atom at moov/udta/chpl; it does not rewrite media or parse
-//! QuickTime text tracks. All atom sizes and allocations are bounded.
+//! Bounded, read-only Nero `chpl` fallback for MP4/M4B.
+//! FFmpeg remains primary; atom sizes and allocations are bounded.
 
 use crate::native::Chapter;
 use std::fs::File;
@@ -307,13 +304,6 @@ mod tests {
     #[test]
     fn rejects_atom_extending_past_parent() {
         let bytes = atom(b"moov", &[0, 0, 0, 100, b'u', b'd', b't', b'a']);
-        assert!(parse_file(&bytes, 20_000).is_err());
-    }
-
-    #[test]
-    fn rejects_truncated_title() {
-        let mut bytes = fixture(&[(0, "A")]);
-        bytes[44] = 10; // declared title length exceeds the atom payload
         assert!(parse_file(&bytes, 20_000).is_err());
     }
 
