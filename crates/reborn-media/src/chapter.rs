@@ -48,7 +48,11 @@ fn atom_at<R: Read + Seek>(r: &mut R, pos: u64, parent_end: u64) -> Result<Optio
     if end > parent_end {
         return Err("MP4 atom extends beyond its parent".into());
     }
-    Ok(Some(Atom { kind, payload: pos + header, end }))
+    Ok(Some(Atom {
+        kind,
+        payload: pos + header,
+        end,
+    }))
 }
 
 fn child<R: Read + Seek>(
@@ -58,7 +62,9 @@ fn child<R: Read + Seek>(
     wanted: [u8; 4],
 ) -> Result<Option<Atom>, String> {
     while pos < end {
-        let Some(atom) = atom_at(r, pos, end)? else { break };
+        let Some(atom) = atom_at(r, pos, end)? else {
+            break;
+        };
         if atom.kind == wanted {
             return Ok(Some(atom));
         }
@@ -96,7 +102,7 @@ fn parse_chpl(data: &[u8], duration_ms: u64) -> Result<Vec<Chapter>, String> {
         return Err(format!("Nero chpl chapter count {count} exceeds limit"));
     }
 
-    let mut marks = Vec::with_capacity(count);
+    let mut marks: Vec<(u64, String)> = Vec::with_capacity(count);
     for _ in 0..count {
         let fixed_end = pos.checked_add(9).ok_or("chpl entry overflow")?;
         if fixed_end > data.len() {
@@ -117,7 +123,7 @@ fn parse_chpl(data: &[u8], duration_ms: u64) -> Result<Vec<Chapter>, String> {
         }
         if marks
             .last()
-            .is_some_and(|(last, _): &(u64, String)| start_ms <= *last)
+            .is_some_and(|(last, _)| start_ms <= *last)
         {
             return Err("Nero chpl timestamps are not strictly increasing".into());
         }
@@ -144,8 +150,7 @@ fn parse_chpl(data: &[u8], duration_ms: u64) -> Result<Vec<Chapter>, String> {
     Ok(chapters)
 }
 
-/// Read the Nero chapter list without demuxing or modifying the audio file.
-/// Returns an empty list when no moov/udta/chpl atom is present.
+/// Read the movie duration from the MP4 movie-header atom.
 fn movie_duration_ms<R: Read + Seek>(r: &mut R, moov: Atom) -> Result<u64, String> {
     let Some(mvhd) = child(r, moov.payload, moov.end, *b"mvhd")? else {
         return Ok(0);
@@ -157,6 +162,9 @@ fn movie_duration_ms<R: Read + Seek>(r: &mut R, moov: Atom) -> Result<u64, Strin
     }
     r.seek(SeekFrom::Start(mvhd.payload)).map_err(|e| e.to_string())?;
     r.read_exact(&mut head[..available]).map_err(|e| e.to_string())?;
+    if head[0] > 1 {
+        return Err(format!("unsupported MP4 mvhd version {}", head[0]));
+    }
     let (timescale, duration) = if head[0] == 1 {
         if available < 32 {
             return Err("truncated version-1 MP4 mvhd atom".into());
@@ -174,9 +182,8 @@ fn movie_duration_ms<R: Read + Seek>(r: &mut R, moov: Atom) -> Result<u64, Strin
     if timescale == 0 {
         return Err("MP4 mvhd has a zero timescale".into());
     }
-    Ok(
-        ((duration as u128 * 1000) / timescale as u128).min(u64::MAX as u128) as u64,
-    )
+    let duration_ms = (duration as u128 * 1000) / timescale as u128;
+    Ok(duration_ms.min(u64::MAX as u128) as u64)
 }
 
 /// Read Nero chapters independently of FFmpeg, including when FFmpeg cannot
