@@ -402,6 +402,35 @@ mod tests {
     }
 
     #[test]
+    fn nero_chpl_fallback_works_when_ffmpeg_cannot_open_the_book() {
+        fn atom(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+            let mut out = Vec::new();
+            out.extend_from_slice(&((payload.len() + 8) as u32).to_be_bytes());
+            out.extend_from_slice(kind);
+            out.extend_from_slice(payload);
+            out
+        }
+        let mut mvhd = vec![0u8; 12];
+        mvhd.extend_from_slice(&1_000u32.to_be_bytes());
+        mvhd.extend_from_slice(&20_000u32.to_be_bytes());
+        let mut chpl = vec![1, 0, 0, 0, 0, 0, 0, 0];
+        chpl.extend_from_slice(&2u32.to_be_bytes());
+        for (time, title) in [(0u64, "Opening"), (5_000_000, "Second")] {
+            chpl.extend_from_slice(&time.to_be_bytes());
+            chpl.push(title.len() as u8);
+            chpl.extend_from_slice(title.as_bytes());
+        }
+        let udta = atom(b"udta", &atom(b"chpl", &chpl));
+        let mut payload = atom(b"mvhd", &mvhd);
+        payload.extend_from_slice(&udta);
+        let path = std::env::temp_dir().join(format!("reborn-book-chpl-{}.m4b", std::process::id()));
+        std::fs::write(&path, atom(b"moov", &payload)).unwrap();
+        let marks = read(&path);
+        let _ = std::fs::remove_file(path);
+        assert_eq!(marks.iter().map(|m| m.title.as_str()).collect::<Vec<_>>(), ["Opening", "Second"]);
+    }
+
+    #[test]
     fn chapter_marks_are_read_from_book_files() {
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fixtures");
         let marks = read(&fixtures.join("book-chapters.m4b"));
