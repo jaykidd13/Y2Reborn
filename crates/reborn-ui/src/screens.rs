@@ -82,6 +82,7 @@ fn native_screen(
         Screen::NowPlaying if m.current().is_some() => {
             views_playing::now_playing(c, ui, m, tracks, has_art, interactive)
         }
+        Screen::Podcasts | Screen::PodcastSubscriptions | Screen::PodcastRecent | Screen::PodcastDownloads | Screen::PodcastHistory | Screen::PodcastQueue | Screen::PodcastShow | Screen::PodcastEpisode => crate::views_podcasts::draw(c, ui, m, interactive),
         Screen::Home => views_library::home(c, ui, m, tracks, has_art, interactive),
         Screen::Music => views_library::music(c, ui, m, tracks, interactive),
         Screen::Albums
@@ -144,7 +145,7 @@ fn layout_keys(m: &AppModel, page: Option<&Page>, empty: bool) -> &'static [&'st
         };
     }
     match m.screen {
-        Screen::Lyrics | Screen::WhatsNew => &[],
+        Screen::Lyrics | Screen::WhatsNew | Screen::Podcasts | Screen::PodcastSubscriptions | Screen::PodcastRecent | Screen::PodcastDownloads | Screen::PodcastHistory | Screen::PodcastQueue | Screen::PodcastShow | Screen::PodcastEpisode => &[],
         Screen::NowPlaying if m.current().is_some() => &["now_playing"],
         Screen::Home => &["home", "list"],
         // Customize > Cover Flow: albums and audiobooks alike (8.36).
@@ -850,6 +851,14 @@ fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
             .map_or("Audiobooks", |(_, name)| name)
             .into(),
         Screen::Videos => "Videos".into(),
+        Screen::Podcasts => "Podcasts".into(),
+        Screen::PodcastSubscriptions => "Subscriptions".into(),
+        Screen::PodcastRecent => "Recent Episodes".into(),
+        Screen::PodcastDownloads => "Downloads".into(),
+        Screen::PodcastHistory => "History".into(),
+        Screen::PodcastQueue => "Up Next".into(),
+        Screen::PodcastShow => "Podcast".into(),
+        Screen::PodcastEpisode => "Episode".into(),
         Screen::Book => "Audiobook".into(),
         Screen::SettingsSystem => "Service".into(),
         Screen::Battery => "Battery".into(),

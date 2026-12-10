@@ -114,6 +114,23 @@ impl Runtime {
         self.with_model_action(|runtime| runtime.effect_inner(e))
     }
     pub(crate) fn effect_inner(&mut self, e: Effect) -> Result<(), String> {
+        if matches!(&e,
+            Effect::Play(_)
+                | Effect::PlayShuffled(_)
+                | Effect::PlayCollection { .. }
+                | Effect::PlayQueue(_)
+                | Effect::PlayNow(_)
+                | Effect::PlayBook(_, _)
+        ) {
+            self.abandon_podcast_session_for_music();
+        } else if matches!(&e,
+            Effect::PlayNext(_)
+                | Effect::PlayNextCollection(_)
+                | Effect::AddToQueue(_)
+                | Effect::AddToQueueCollection(_)
+        ) {
+            self.restore_music_for_queue_action()?;
+        }
         if self.sleep_prepared && !matches!(e, Effect::None) {
             return Err("sleep_operation_in_progress".into());
         }
@@ -181,6 +198,8 @@ impl Runtime {
             Effect::AddToQueue(index) => self.queue_songs(vec![index], false)?,
             Effect::AddToQueueCollection(members) => self.queue_songs(members, false)?,
             Effect::TogglePlayback => self.toggle()?,
+            Effect::NextTrack if self.next_podcast_episode()? => {},
+            Effect::PreviousTrack if self.previous_podcast_episode()? => {},
             Effect::NextTrack | Effect::PreviousTrack => self.on_next_or_previous_track(&e)?,
             // A live station has nothing to seek in.
             Effect::Seek(_) if self.model.current().is_some_and(Track::is_radio) => {}
@@ -326,6 +345,11 @@ impl Runtime {
                 self.checkpoint();
             }
             Effect::PlayBook(key, start) => self.start_book(&key, start)?,
+            Effect::PodcastRefresh => self.podcast_refresh(),
+            Effect::PodcastDownload => self.podcast_next_download(),
+            Effect::PlayEpisode(id) => self.play_episode(&id)?,
+            Effect::SetPodcastSpeed(percent) => self.set_podcast_speed(percent)?,
+            Effect::DeleteEpisode(id) => self.delete_episode(&id),
             Effect::SetSleepTimer(choice) => self.set_sleep_timer(choice),
             Effect::SetBookSpeed(percent) => self.on_set_book_speed(percent)?,
             Effect::SetAudiobooksOnHome(on) => {

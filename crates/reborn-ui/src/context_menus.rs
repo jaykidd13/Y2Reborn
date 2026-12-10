@@ -98,6 +98,7 @@ impl Ui {
                     ConfirmAction::ForgetAllWifi => Effect::ForgetAllWifi,
                     ConfirmAction::ForgetAllBluetooth => Effect::ForgetAllBluetooth,
                     ConfirmAction::ClearCache => Effect::ClearCache,
+                    ConfirmAction::DeleteEpisode => context.map_or(Effect::None, |id| self.delete_episode(m, id)),
                     ConfirmAction::DeletePlaylist => match self.playlists.target.take() {
                         Some(path) => {
                             Effect::Playlist(Box::new(reborn_core::PlaylistRequest::Delete(path)))

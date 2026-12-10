@@ -14,6 +14,7 @@ mod meter;
 mod outputs;
 mod performance;
 mod playback;
+pub mod podcasts;
 mod playlists;
 mod runtime;
 mod scrobbling;
@@ -380,6 +381,8 @@ struct Runtime {
     resume_art: Option<u64>,
     /// Playlist files are read and written on their own thread.
     playlist_worker: Option<playlists::Worker>,
+    /// Podcast feed/download worker and independent listening state.
+    podcasts: runtime::Podcasts,
     headless: bool,
     last_activity: Instant,
     query: Option<Receiver<Result<Vec<Track>, String>>>,
