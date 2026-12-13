@@ -56,6 +56,8 @@ mod views_coverflow;
 mod views_library;
 mod views_playing;
 mod views_playlists;
+mod podcasts;
+mod views_podcasts;
 mod views_queue;
 mod views_quick;
 mod views_radio;
@@ -487,6 +489,8 @@ pub struct Ui {
     pub wifi: WifiView,
     pub bluetooth: BluetoothView,
     pub radio: RadioView,
+    /// Podcast shows, episode state and podcast-only transient playback state.
+    pub podcasts: podcasts::PodcastsView,
     pub lastfm: LastFmView,
     pub share: ShareView,
     pub pairing: Option<String>,
@@ -757,6 +761,7 @@ fn route(key: &str) -> Option<Screen> {
         "display" => Screen::SettingsDisplay,
         "customize" => Screen::Customize,
         "audiobooks" => Screen::Audiobooks,
+        "podcasts" => Screen::Podcasts,
         "videos" => Screen::Videos,
         "home_menu" => Screen::HomeMenu,
         "system" => Screen::SettingsSystem,
@@ -844,7 +849,7 @@ fn confirm_label(action: ConfirmAction) -> &'static str {
         ConfirmAction::ForgetAllBluetooth => "Remove All",
         ConfirmAction::ResetSettings => "Reset",
         ConfirmAction::ClearCache => "Clear",
-        ConfirmAction::DeletePlaylist => "Delete",
+        ConfirmAction::DeletePlaylist | ConfirmAction::DeleteEpisode => "Delete",
         ConfirmAction::ClearPlaylist => "Clear",
         ConfirmAction::PowerOff => "Power Off",
         ConfirmAction::Reboot => "Restart",
@@ -863,6 +868,10 @@ fn confirm_label(action: ConfirmAction) -> &'static str {
 
 fn confirm_copy(action: ConfirmAction) -> (&'static str, &'static str) {
     match action {
+        ConfirmAction::DeleteEpisode => (
+            "Delete This Episode?",
+            "The downloaded audio is removed from the Podcasts folder. The feed and episode details stay.",
+        ),
         ConfirmAction::DeletePlaylist => (
             "Delete This Playlist?",
             "The playlist file is deleted from the player. Your songs stay.",

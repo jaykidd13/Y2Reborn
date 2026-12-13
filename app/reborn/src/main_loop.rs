@@ -354,6 +354,7 @@ pub(crate) fn run() -> Result<(), String> {
         resume_art: None,
         art_owner: None,
         playlist_worker: playlists::Worker::spawn(Some(root.join("cache/playlists.json"))),
+        podcasts: runtime::Podcasts::new(headless)?,
         headless,
         last_activity: Instant::now(),
         query: Some(initial_catalog),
@@ -1226,6 +1227,7 @@ impl MainLoop {
         rt.wifi_idle_tick();
         rt.bluetooth_idle_tick();
         self.log.heartbeat("ui", 10);
+        rt.pump_podcasts();
         if rt.ui.observe(&rt.model) | rt.ui.expire_notice() | rt.ui.animating() {
             rt.dirty.mark_render();
         }
@@ -1478,7 +1480,7 @@ impl MainLoop {
                             self.log
                                 .diagnostic(&rt.root.join("diagnostics"), rt.snapshot(), true);
                     }
-                    if ended {
+                    if ended && !rt.episode_ended() {
                         if let Err(e) = rt.finish_track() {
                             rt.fail("playback", e);
                         }

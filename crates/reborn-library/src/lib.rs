@@ -2331,6 +2331,8 @@ mod tests {
         // Video containers stay out: a music video would fail every scan.
         assert!(supported(Path::new("clip.mp4")));
         assert!(supported(Path::new("Film.MKV")));
+        // Animated GIFs must never enter the audio Track/catalog path.
+        assert!(!supported(Path::new("animation.gif")));
         assert!(!supported(Path::new("notes.txt")));
         assert!(!supported(Path::new("a.txt")));
         assert!(!supported(Path::new("/media/sd/Album/._01 Song.mp3")));
@@ -2345,6 +2347,7 @@ mod tests {
             "System Volume Information"
         )));
         assert!(system_folder(std::ffi::OsStr::new("$RECYCLE.BIN")));
+        assert!(system_folder(std::ffi::OsStr::new("Podcasts")));
         assert!(!system_folder(std::ffi::OsStr::new("Music")));
         // Album folders that only start with dots stay music.
         assert!(!system_folder(std::ffi::OsStr::new(

@@ -24,7 +24,7 @@ impl Runtime {
         // Music to Bluetooth headphones keeps Wi-Fi: powering it up again at the screen wake
         // stalls their stream on the shared radio chip (Y2Reborn #265).
         let headphones = playing && matches!(self.model.output, AudioOutput::Bluetooth(_));
-        let busy = self.model.platform.busy.is_some() || self.ui.wifi.scan.active();
+        let busy = self.model.platform.busy.is_some() || self.ui.wifi.scan.active() || self.podcast_busy();
         let on_battery =
             self.model.platform.battery.charging == reborn_core::platform::ChargingState::OnBattery;
         if !reborn_core::platform::wifi_idle_power_down(
@@ -170,7 +170,8 @@ impl Runtime {
             || self.playback.has_pending_start()
             || self.pending_reconfiguration.is_some()
             || self.model.library.scanning
-            || self.query.is_some();
+            || self.query.is_some()
+            || self.podcast_busy();
         // Headphones connected: a pause stays awake a while, so their own
         // play button can continue (asleep, the radio is off). The hold
         // counts from the pause itself and ends with the pause: kept across

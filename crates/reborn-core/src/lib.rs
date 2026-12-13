@@ -18,7 +18,7 @@ pub mod platform;
 pub mod play_stats;
 pub mod feed;
 pub mod podcasts;
-mod podcast_text;
+pub mod podcast_text;
 pub mod playlist;
 pub mod queue;
 mod radio;
@@ -502,8 +502,17 @@ impl Track {
     }
     /// Shown in the music lists, counts and search: available, not part of
     /// an audiobook and not a film (books and videos have their own places).
+    /// A downloaded podcast episode, kept in the Podcasts folder rather than Songs.
+    pub fn is_podcast(&self) -> bool {
+        self.path
+            .parent()
+            .and_then(|show| show.parent())
+            .and_then(|folder| folder.file_name())
+            .is_some_and(|name| name.to_string_lossy() == podcasts::FOLDER)
+    }
+
     pub fn is_music(&self) -> bool {
-        self.online && !self.book && !self.is_video()
+        self.online && !self.book && !self.is_video() && !self.is_podcast()
     }
     /// A film: a file with moving pictures beside its sound. The scan names
     /// both codecs for one, picture first ("h264/aac"); a song has one codec.
@@ -760,6 +769,8 @@ pub enum ConfirmAction {
     ForgetAllBluetooth,
     ClearCache,
     DeletePlaylist,
+    /// Delete one downloaded podcast episode after explicit confirmation.
+    DeleteEpisode,
     /// Take every song out of a playlist (Y2Linux #103).
     ClearPlaylist,
     Platform(PlatformTask),
@@ -1708,6 +1719,16 @@ pub enum Effect {
     SetSpeaker(bool),
     /// Play the audiobook with this key.
     PlayBook(String, BookStart),
+    /// Read the podcast feeds from the SD card.
+    PodcastRefresh,
+    /// Start the next waiting podcast download.
+    PodcastDownload,
+    /// Play a downloaded podcast episode without using the music queue.
+    PlayEpisode(String),
+    /// Delete/cancel one podcast episode.
+    DeleteEpisode(String),
+    /// Podcast-only playback tempo (0.50×–2.00× in 0.05× steps).
+    SetPodcastSpeed(u16),
     /// Mark the book finished (it starts over) or not.
     SetBookFinished(String, bool),
     /// Forget where the book was left.
@@ -2694,3 +2715,28 @@ mod queue_window_tests {
         assert_eq!(restored.queue_entry_ids.len(), MAX_QUEUE);
     }
 }
+
+#[cfg(test)]
+mod podcast_track_tests {
+    use super::*;
+
+    #[test]
+    fn podcast_folder_tracks_are_not_music_or_video() {
+        let episode = Track {
+            path: PathBuf::from("/media/sd/Podcasts/Show/episode.mp3"),
+            online: true,
+            ..Default::default()
+        };
+        assert!(episode.is_podcast());
+        assert!(!episode.is_music());
+        assert!(!episode.is_video());
+        let song = Track {
+            path: PathBuf::from("/media/sd/Music/song.mp3"),
+            online: true,
+            ..Default::default()
+        };
+        assert!(!song.is_podcast());
+        assert!(song.is_music());
+    }
+}
+

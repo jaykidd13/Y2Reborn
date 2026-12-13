@@ -197,7 +197,8 @@ impl Runtime {
             .queue_entry_ids
             .get(position)
             .map(|e| e.0)
-            .zip(self.model.queue.get(position));
+            .zip(self.model.queue.get(position))
+            .filter(|(_, track)| !track.is_podcast());
         if let Some(counted) =
             self.scrobbles
                 .observe(current, playing, self.model.position_ms, now_ms, unix)

@@ -207,6 +207,7 @@ fn page_of(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
         )
         .with_rows(vec![Item::new("Browse Music", "home")]),
         Screen::NowPlaying => Page::default(),
+        Screen::Podcasts | Screen::PodcastSubscriptions | Screen::PodcastRecent | Screen::PodcastDownloads | Screen::PodcastHistory | Screen::PodcastQueue | Screen::PodcastShow | Screen::PodcastEpisode => crate::podcasts::page(ui, m),
         Screen::TrackInfo => track_info(m, tracks),
         Screen::Settings => settings(ui, m, tracks),
         Screen::Wifi => radio_firmware(m, "Wi-Fi").unwrap_or_else(|| wifi(ui)),

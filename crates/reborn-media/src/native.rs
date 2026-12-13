@@ -482,7 +482,7 @@ pub struct DspConfig {
     /// Gain before the equalizer (dB, ≤ 0): a headphone profile's preamp.
     #[serde(default)]
     pub preamp_db: f32,
-    /// Playback speed of an audiobook, 0.5..2.0; 0 (unset) and 1 are normal.
+    /// Playback speed of an audiobook or podcast, 0.5..2.0; 0 (unset) and 1 are normal.
     #[serde(default)]
     pub speed: f32,
 }
@@ -2602,6 +2602,14 @@ mod metadata_tests {
             (0.45..0.55).contains(&ratio),
             "2x plays half as long: {ratio}"
         );
+        let (podcast_default, _, filters) = run(1.5);
+        assert!(filters.ends_with(",atempo=1.50"), "{filters}");
+        let podcast_ratio = podcast_default as f64 / normal as f64;
+        assert!((0.64..0.70).contains(&podcast_ratio), "1.5x plays about two-thirds as long: {podcast_ratio}");
+        let (slow, _, filters) = run(0.5);
+        assert!(filters.ends_with(",atempo=0.50"), "{filters}");
+        let slow_ratio = slow as f64 / normal as f64;
+        assert!((1.8..2.2).contains(&slow_ratio), "0.5x plays about twice as long: {slow_ratio}");
         let (granular, _, filters) = run(1.65);
         assert!(filters.ends_with(",atempo=1.65"), "{filters}");
         let granular_ratio = granular as f64 / normal as f64;
