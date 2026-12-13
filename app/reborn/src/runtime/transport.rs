@@ -175,6 +175,8 @@ impl Runtime {
             },
         )?;
         self.loaded_dsp = Some(loaded);
+        self.podcasts.loaded_speed_percent =
+            podcast_speed.map(|_| self.ui.podcasts.state.speed_percent);
         self.model.generation = generation;
         self.model.playback = PlaybackState::Buffering;
         self.model.reopening = false;
@@ -296,6 +298,11 @@ impl Runtime {
         if self.model.playback != PlaybackState::Paused
             || !self.playback.is_held()
             || self.pending_reconfiguration.is_some()
+            || super::podcast_play::podcast_speed_requires_reload(
+                self.podcasts.loaded_speed_percent,
+                self.current_episode()
+                    .map(|_| self.ui.podcasts.state.speed_percent),
+            )
             || self.model.speaker_active != self.speaker_route()
             || self.awaits_lost_peer()
         {
