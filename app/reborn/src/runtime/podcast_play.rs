@@ -83,6 +83,8 @@ pub(crate) struct Podcasts {
     saved: Instant,
     /// The episode last seen playing and its position.
     playing: Option<(String, u64)>,
+    /// Tempo used by the currently opened decoder (may differ after a paused speed change).
+    loaded_speed_percent: Option<u16>,
 }
 
 impl Podcasts {
@@ -100,6 +102,7 @@ impl Podcasts {
             failed: HashSet::new(),
             saved: Instant::now(),
             playing: None,
+            loaded_speed_percent: None,
         })
     }
 }
@@ -108,6 +111,11 @@ fn unix_now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// Whether resuming in place would retain a stale podcast tempo.
+pub(crate) fn podcast_speed_requires_reload(loaded: Option<u16>, requested: Option<u16>) -> bool {
+    loaded != requested
 }
 
 /// A track id for an episode, apart from the library's (positive) ids.
@@ -683,6 +691,14 @@ mod music_session_tests {
         clear_music_session(&root);
         assert!(load_music_session(&root).unwrap().is_none());
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn podcast_speed_change_requires_decoder_reload_only_when_tempo_differs() {
+        assert!(!podcast_speed_requires_reload(None, None));
+        assert!(!podcast_speed_requires_reload(Some(150), Some(150)));
+        assert!(podcast_speed_requires_reload(Some(150), Some(155)));
+        assert!(podcast_speed_requires_reload(None, Some(150)));
     }
 
     #[test]
